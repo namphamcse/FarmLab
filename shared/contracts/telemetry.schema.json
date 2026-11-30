@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Telemetry envelope (draft)",
+  "type": "object",
+  "required": ["event_id", "farm_id", "simulation_id", "worker_id", "sequence", "simulated_time", "sensors"],
+  "properties": {
+    "event_id": { "type": "string" },
+    "farm_id": { "type": "string" },
+    "simulation_id": { "type": "string" },
+    "worker_id": { "type": "string" },
+    "sequence": { "type": "integer" },
+    "simulated_time": { "type": "string", "format": "date-time" },
+    "sensors": {
+      "type": "object",
+      "required": ["temperature_c", "air_humidity_percent", "light_lux", "rainfall_mm_h", "wind_speed_m_s", "soil_moisture_percent", "nitrogen_mg_kg", "phosphorus_mg_kg", "potassium_mg_kg"],
+      "properties": {
+        "temperature_c": { "type": "number", "description": "degrees Celsius" },
+        "air_humidity_percent": { "type": "number", "description": "%" },
+        "light_lux": { "type": "number", "description": "lux" },
+        "rainfall_mm_h": { "type": "number", "description": "mm/h" },
+        "wind_speed_m_s": { "type": "number", "description": "m/s" },
+        "soil_moisture_percent": { "type": "number", "description": "% volumetric moisture; depth to be agreed" },
+        "nitrogen_mg_kg": { "type": "number", "description": "mg/kg" },
+        "phosphorus_mg_kg": { "type": "number", "description": "mg/kg" },
+        "potassium_mg_kg": { "type": "number", "description": "mg/kg" }
+      }
+    }
+  }
+}

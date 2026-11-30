@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Command envelope (draft)",
+  "description": "Envelope from the project plan. Per-command payload validation is TODO F2/F3.",
+  "type": "object",
+  "required": ["command_id", "simulation_id", "type", "payload", "created_at"],
+  "properties": {
+    "command_id": { "type": "string" },
+    "simulation_id": { "type": "string" },
+    "type": { "type": "string" },
+    "payload": { "type": "object" },
+    "created_at": { "type": "string", "format": "date-time" }
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "name": "Farm A",
+  "weather": "sunny",
+  "soil": { "type": "loam", "initial_moisture_percent": 30.0 },
+  "area_m2": 100.0,
+  "simulation": { "speed_multiplier": 60, "random_seed": 42 }
+}

@@ -1,0 +1,102 @@
+name: virtual-farm-lab
+
+x-python-environment: &python-environment
+  DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-farmlab}:${POSTGRES_PASSWORD:-farmlab_dev}@postgres:5432/${POSTGRES_DB:-farmlab}
+  AMQP_URL: amqp://${RABBITMQ_DEFAULT_USER:-farmlab}:${RABBITMQ_DEFAULT_PASS:-farmlab_dev}@rabbitmq:5672/
+
+x-worker: &worker
+  build:
+    context: .
+    dockerfile: services/simulation-worker/Dockerfile
+  depends_on:
+    rabbitmq:
+      condition: service_healthy
+  restart: "no"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-farmlab}
+      POSTGRES_USER: ${POSTGRES_USER:-farmlab}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-farmlab_dev}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:-farmlab}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:-farmlab_dev}
+    ports:
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    environment:
+      <<: *python-environment
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    environment:
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+      NEXT_PUBLIC_WS_URL: ${NEXT_PUBLIC_WS_URL:-ws://localhost:8000}
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      - api
+
+  worker-1:
+    <<: *worker
+    environment:
+      <<: *python-environment
+      WORKER_ID: worker_01
+
+  worker-2:
+    <<: *worker
+    environment:
+      <<: *python-environment
+      WORKER_ID: worker_02
+
+  telemetry-consumer:
+    build:
+      context: .
+      dockerfile: services/telemetry-consumer/Dockerfile
+    environment:
+      <<: *python-environment
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    restart: "no"
+
+volumes:
+  postgres-data:
+  rabbitmq-data:
