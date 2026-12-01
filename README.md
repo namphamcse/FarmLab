@@ -1,5 +1,7 @@
 # Virtual Farm Lab
 
+Phân công hiện hành: [TASK_ASSIGNMENT.md](TASK_ASSIGNMENT.md), ưu tiên khi khác bản cũ.
+
 Khung monorepo cho dự án Distributed Farm Simulation Platform, dựa trên
 [kế hoạch theo feature](Virtual_Farm_Lab_Feature_Based_Plan.md) và
 [đặc tả chức năng](Virtual_Farm_Lab_Application_Features.md).
@@ -21,13 +23,15 @@ apps/
     app/                         Next.js App Router, giao diện dashboard
     features/farm-setup/          F1 — Người 1
     features/farm-control/        F2 — Người 2
-    features/simulations/         F3 — Người 3
+    features/simulations/         F3 — Lifecycle/live/Workers
+    features/history/             F1 — History
     components/                  Thành phần UI dùng chung
     lib/                         HTTP / WebSocket client trong tương lai
   api/
     app/features/farms/           F1 — router, schema, service, repository, model
     app/features/actions/         F2 — router, schema, service, repository, model
-    app/features/runs/            F3 — router, schema, service, repository, model
+    app/features/runs/            F3 — Lifecycle/workers
+    app/features/history/         F1 — History queries
     app/core/                     Cấu hình và kết nối dùng chung
     migrations/versions/          Migration do từng owner bổ sung
 services/
@@ -97,9 +101,9 @@ hostname DB/broker cần là `localhost`.
 
 ## Quy ước bàn giao
 
-- Người 1 hiện thực farm CRUD, UI cấu hình, weather và clock.
-- Người 2 hiện thực actions, command log/publish, UI điều khiển, soil và NPK.
-- Người 3 hiện thực lifecycle, worker runtime, consumer, history, WebSocket,
+- Người 1: farm, weather/clock, DB core/Alembic, HTTP client và History API/UI.
+- Người 2: actions, publisher, SimulationState, Soil/NPK và UI điều khiển.
+- Người 3 hiện thực lifecycle, worker runtime, consumer, WebSocket,
   worker monitor và migration/hạ tầng chung.
 - UI là bản demo tương tác. Các file API/engine TODO/stub vẫn là điểm bắt đầu;
   không coi UI demo là feature end-to-end đã hoàn thành.

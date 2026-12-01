@@ -1,2 +1,2 @@
-// TODO F3: lifecycle, history and worker API clients.
+// TODO F3: lifecycle and worker API clients.
 export {};

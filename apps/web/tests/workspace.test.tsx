@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { FarmWorkspace } from "@/components/farm-workspace";
 import { FarmForm } from "@/features/farm-setup/components/farm-form";
 import { ControlPanel } from "@/features/farm-control/components/control-panel";
-import { HistoryView } from "@/features/simulations/components/history-view";
+import { HistoryView } from "@/features/history/components/history-view";
 import { initialFarms } from "@/lib/demo-data";
 
 // Test workspace behavior separately from Recharts' browser layout machinery.

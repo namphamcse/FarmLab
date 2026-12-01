@@ -1,9 +1,8 @@
 # Database migrations
 
-Chưa khởi tạo Alembic environment vì SQLAlchemy Base/model chưa được hiện thực.
-F3 thêm `alembic.ini`, `env.py` và metadata wiring sau khi chốt database layer.
-F1 sở hữu bảng `farms`; F2 sở hữu `simulation_commands`; F3 sở hữu
-`simulation_runs`, `sensor_readings`, `worker_nodes`.
-
-Đặt migration thật trong `versions/`. Thống nhất chuỗi revision để tránh nhiều
-head khi merge. Checkpoint thuộc Advanced, chưa tạo bảng ở scaffold.
+F1 khởi tạo Alembic environment, Base/session và metadata wiring.
+F1: farms; F2: simulation_commands; F3: simulation_runs, sensor_readings, worker_nodes.
+Models định nghĩa một lần tại shared/python/farmlab_shared/db.
+Chuỗi: 001_farms → 002_runs_workers_readings → 003_commands.
+Nối revision/down_revision và kiểm tra một head; tên file theo số chưa đủ.
+Chưa có migration thật trong scaffold. Checkpoint thuộc Advanced.

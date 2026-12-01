@@ -31,3 +31,4 @@ test-results/
 .vscode/
 .DS_Store
 Thumbs.db
+docs/

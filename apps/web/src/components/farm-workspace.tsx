@@ -7,7 +7,7 @@ import { FarmForm } from "@/features/farm-setup/components/farm-form";
 import { FarmList } from "@/features/farm-setup/components/farm-list";
 import { ControlPanel } from "@/features/farm-control/components/control-panel";
 import { SensorChart } from "@/features/simulations/components/sensor-chart";
-import { HistoryView } from "@/features/simulations/components/history-view";
+import { HistoryView } from "@/features/history/components/history-view";
 import { WorkerView } from "@/features/simulations/components/worker-view";
 import {
   initialFarms,

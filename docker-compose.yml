@@ -54,6 +54,17 @@ services:
       <<: *python-environment
     ports:
       - "127.0.0.1:8000:8000"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
     depends_on:
       postgres:
         condition: service_healthy
@@ -70,18 +81,19 @@ services:
     ports:
       - "127.0.0.1:3000:3000"
     depends_on:
-      - api
+      api:
+        condition: service_healthy
 
   worker-1:
     <<: *worker
     environment:
-      <<: *python-environment
+      AMQP_URL: amqp://${RABBITMQ_DEFAULT_USER:-farmlab}:${RABBITMQ_DEFAULT_PASS:-farmlab_dev}@rabbitmq:5672/
       WORKER_ID: worker_01
 
   worker-2:
     <<: *worker
     environment:
-      <<: *python-environment
+      AMQP_URL: amqp://${RABBITMQ_DEFAULT_USER:-farmlab}:${RABBITMQ_DEFAULT_PASS:-farmlab_dev}@rabbitmq:5672/
       WORKER_ID: worker_02
 
   telemetry-consumer:

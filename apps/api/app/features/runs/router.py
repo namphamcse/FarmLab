@@ -1,8 +1,8 @@
-"""TODO F3: start, pause/resume/stop/reset, history, worker monitor and WebSocket.
+"""TODO F3: start, pause/resume/stop/reset, worker monitor and WebSocket. History belongs to F1.
 
 POST /api/farms/{farm_id}/simulations
-POST /api/simulations/{simulation_id}/pause|resume|stop|reset
-GET /api/simulations/{simulation_id}/history
+POST /api/simulations/{simulation_id}/start|pause|resume|stop|reset
+GET /api/simulations/{simulation_id}
 GET /api/workers
 WS /ws/simulations/{simulation_id}
 """

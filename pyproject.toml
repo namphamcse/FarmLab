@@ -2,6 +2,7 @@
 testpaths = ["tests"]
 pythonpath = ["apps/api"]
 addopts = "-ra"
+asyncio_default_fixture_loop_scope = "function"
 markers = [
   "integration: requires PostgreSQL and RabbitMQ",
   "e2e: requires the implemented application stack",

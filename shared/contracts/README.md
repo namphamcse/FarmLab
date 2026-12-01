@@ -1,50 +1,117 @@
-# Shared contracts — draft v0.1
+# Contracts MVP — quyết định triển khai v0.2
 
-Các schema và payload mẫu ở đây chỉ phản ánh envelope trong kế hoạch, chưa
-được ứng dụng nạp hoặc validate. Đây là điểm bắt đầu để cả 3 thành viên review;
-chưa phải cam kết API đã hiện thực. JSON Schema là nguồn dùng chung ban đầu;
-Python/TypeScript types cần được sinh hoặc đồng bộ từ nguồn này khi triển khai.
+Scope/owner theo [TASK_ASSIGNMENT](../../TASK_ASSIGNMENT.md). Quyết định dưới đây
+đã chốt; schema JSON hiện tại vẫn là draft envelope, chưa validate payload đầy đủ.
+T0.1 phải bổ sung schema/examples/tests trước khi coi contract implementation hoàn tất.
 
-- `command.schema.json`: envelope chung; validation riêng cho từng `type`/payload
-  thuộc F2/F3, hiện chưa quy định đủ.
-- `telemetry.schema.json`: field và đơn vị sensor theo kế hoạch, chưa áp đặt
-  ngưỡng vật lý khi mô hình chưa được thống nhất.
-- `examples/`: ví dụ tĩnh từ tài liệu, không phải output của simulation.
-- ID dùng string theo ví dụ gốc, chưa chốt UUID hoặc chiến lược tạo ID.
-- Timestamp dùng ISO 8601 có timezone; nhóm thống nhất UTC khi hiện thực.
+## Kiến trúc
 
-## API dự kiến
+Worker không dùng PostgreSQL trong MVP. API ghi farm/config, run và command ban đầu;
+Consumer ghi kết quả thực thi, telemetry và heartbeat. API gửi config snapshot trong
+SIMULATION_START. Đây là quyết định thiết kế, không phải tính năng đã hiện thực.
+F1 dựng shared/python/farmlab_shared/db (Base/session); F1/F2/F3 định nghĩa bảng
+mình sở hữu tại đó. API và Consumer dùng chung package; F3 nối Docker build/import.
+F2 sở hữu API publisher và engine core/types. F3 sở hữu topology, runtime và
+hàng đợi serialize ticks/actions; F2 sở hữu áp dụng action trong mỗi lượt.
 
-| Owner | Method | Path |
+## REST API
+
+ID triển khai dùng UUID string, timestamp UTC ISO 8601 có Z. ID ví dụ cũ chỉ minh họa.
+
+| Owner | Method | Path | Kết quả |
+|---|---|---|---|
+| F1 | POST, GET | /api/farms | 201 create; list phân trang |
+| F1 | GET, PATCH | /api/farms/{farm_id} | Chặn sửa khi run running/paused hoặc pending |
+| F2 | POST, GET | /api/simulations/{id}/actions | 202 queued sau publish confirm; GET phân trang |
+| F3 | POST | /api/farms/{farm_id}/simulations | Tạo run + SIMULATION_START; 202 simulation_id/command_id |
+| F3 | POST | /api/simulations/{id}/pause, /resume, /stop | 202 nhận lệnh, kết quả theo event |
+| F3 | POST | /api/simulations/{id}/reset | Chỉ STOPPED, không pending; tạo run mới từ snapshot, 201 READY, giữ run cũ |
+| F3 | POST | /api/simulations/{id}/start | Start run READY do Reset tạo; 202 |
+| F1 | GET | /api/simulations/{id}/history | Sensor và commands, from/to UTC, limit/offset |
+| F3 | GET | /api/workers | Online/offline, last_seen_at, assigned runs |
+| F3 | WS | /ws/simulations/{id} | Telemetry/events đúng run |
+
+List trả {items,total,limit,offset}. History trả
+{simulation_id,sensor_readings,commands,limit,offset}; limit/offset áp dụng riêng
+mỗi danh sách. Sensor sắp sequence tăng; commands theo created_at rồi command_id.
+limit mặc định 100, tối đa 1000; offset >= 0.
+Lỗi: {error:{code,message,details},request_id}. 404 không tồn tại; 409 sai
+lifecycle/ID trùng khác payload; 422 input sai; 503 broker/Worker không sẵn sàng.
+F1 schema Farm: name, area_m2 > 0, soil sandy/loam/clay, moisture 0..100,
+weather sunny/cloudy/rainy/storm, speed_multiplier 1/60/360, random_seed nguyên >= 0.
+Giữ cấu trúc field farm theo examples/farm-config.json (soil và simulation lồng nhau).
+Không có DELETE, đổi speed trong run, CSV thật hay auto-irrigation trong MVP.
+
+## Commands và lifecycle
+
+Envelope: {command_id,simulation_id,type,payload,created_at}.
+Client cấp UUID command_id cho mỗi thao tác và giữ nguyên khi retry; unique trong DB.
+Trùng ID/cùng payload trả trạng thái hiện có; khác payload trả 409. Lifecycle
+và actions cùng ghi simulation_commands (F2 model, F3 dùng cho lifecycle).
+
+| Type | Payload | Owner |
 |---|---|---|
-| F1 | POST, GET | `/api/farms` |
-| F1 | GET, PATCH | `/api/farms/{farm_id}` |
-| F2 | POST | `/api/simulations/{simulation_id}/actions` |
-| F3 | POST | `/api/farms/{farm_id}/simulations` |
-| F3 | POST | `/api/simulations/{simulation_id}/pause` |
-| F3 | POST | `/api/simulations/{simulation_id}/resume` |
-| F3 | POST | `/api/simulations/{simulation_id}/stop` |
-| F3 | POST | `/api/simulations/{simulation_id}/reset` |
-| F3 | GET | `/api/simulations/{simulation_id}/history` |
-| F3 | GET | `/api/workers` |
-| F3 | WS | `/ws/simulations/{simulation_id}` |
+| SIMULATION_START | {farm_id,farm_config,simulated_time}; snapshot đủ để khởi tạo state/RNG | F3 + F1 config |
+| SIMULATION_PAUSE, SIMULATION_RESUME, SIMULATION_STOP | {} | F3 |
+| IRRIGATE | {water_liters}, hữu hạn > 0 | F2 |
+| FERTILIZE | {fertilizer_kg,n_percent,p2o5_percent,k2o_percent}; kg > 0, từng % 0..100, tổng <=100 | F2 |
+| CHANGE_WEATHER | {weather}, một trong 4 presets | F2 + F1 model |
 
-## Những phần nhóm cần chốt trước khi code
+Phân bón dùng nhãn N–P2O5–K2O; F2 ghi hệ số quy đổi P/K nguyên tố trong config.
+Reset là thao tác API tạo run mới, không có command SIMULATION_RESET.
+Advanced mới định nghĩa payload auto-irrigation/scenario.
+State: READY → RUNNING → PAUSED → RUNNING; RUNNING/PAUSED → STOPPED.
+API lưu pending_command_id, chặn lifecycle đồng thời; chỉ event xác nhận mới
+chuyển trạng thái hoàn tất. Lỗi giải phóng pending và ghi failed.
+Actions chỉ nhận khi RUNNING, không pending. API dùng transaction kiểm tra/gán run
+để Start không đua với PATCH farm hoặc một Start khác. Reset dùng snapshot run cũ.
 
-1. Farm create/update/read schema, default values và validation. Bản Application
-   Features có xóa farm và đổi tốc độ nhưng bảng API trong kế hoạch chưa định
-   nghĩa endpoint; scaffold không tự bổ sung endpoint.
-2. Payload cho start/lifecycle, fertilizer, weather/scenario; error envelope,
-   pagination/history filters, response queued và quy tắc retry command ID.
-3. Reset tạo run mới hay reset run hiện tại; trạng thái khi Worker offline;
-   cấu hình ban đầu nào được lưu vào run để tái lập.
-4. Event envelope cho `ACTION_APPLIED`, `SIMULATION_STATUS_CHANGED`,
-   `TELEMETRY_RECORDED`; tên command reset chưa được liệt kê trong message
-   contract gốc nên chưa thêm enum command.
-5. Routing theo Worker owner, heartbeat, sequence scope, timestamp và cách
-   Consumer chuyển message đến API gateway ở process khác.
-6. Kiểu nội bộ `SimulationState`, config và kết quả từng model. Các `object`
-   trong engine stub chỉ giữ chữ ký tạm, cần thay bằng type thống nhất.
+API lưu record trước publish; persistent message + publisher confirms. Publish lỗi
+trả 503 và giữ trạng thái failed; retry cùng ID chỉ republish lỗi transport chưa có
+kết quả terminal từ Worker. Worker dedup command_id. Outbox và bảo đảm mọi điểm
+crash là Advanced; không tuyên bố exactly-once. Worker restart không tự resume run;
+run bị gián đoạn cần người dùng kết thúc và tạo mới. Dedup Worker trong vòng đời
+run còn sống; Consumer dùng unique event_id bền vững trong DB.
 
-Không dùng queue cạnh tranh chung để phân phát ngẫu nhiên command stateful.
-Không có schema checkpoint/failover ở giai đoạn scaffold.
+## Events, heartbeat và thứ tự
+
+Telemetry giữ envelope hiện có: event_id,farm_id,simulation_id,worker_id,sequence,
+simulated_time,sensors (9 chỉ số). Sequence tăng từ 1 theo run, dùng chung cho
+telemetry/events của run. Reset tạo ID mới nên không tái sử dụng chuỗi cũ.
+Event: {event_id,type,worker_id,simulation_id,sequence,occurred_at,payload}.
+- ACTION_APPLIED: {command_id}.
+- ACTION_FAILED: {command_id,code,message}.
+- SIMULATION_STATUS_CHANGED: {command_id,status}.
+- COMMAND_FAILED: {command_id,code,message}, dành cho lifecycle.
+- WORKER_HEARTBEAT riêng: {event_id,type,worker_id,occurred_at,payload:{active_simulation_ids}};
+  không có simulation_id/sequence của run.
+
+F3 heartbeat mỗi 5s; offline sau 15s không nhận (đo theo thời điểm Consumer nhận).
+Offline không giả lập thành STOPPED đã được Worker xác nhận. API cho phép finalize
+run gián đoạn thành STOPPED với reason worker_lost sau timeout; không tự recovery.
+Consumer bỏ update current state của run terminal; không phục hồi run cũ khi Worker
+trở lại. Assignment chọn Worker online có ít run RUNNING/PAUSED và pending START
+nhất, hòa chọn worker_id tăng; serialize transaction gán ownership.
+Consumer dedup event_id; không để sequence cũ ghi đè current state. Telemetry đến
+muộn vẫn có thể lưu history; command terminal không bị hạ lại queued.
+
+## RabbitMQ và realtime
+
+- farm.commands: durable direct exchange; queue durable farm.commands.<worker_id>,
+  routing key worker_id. Không dùng competing queue cho các Worker stateful.
+- farm.events: durable topic exchange; durable queue farm.events.persist bind #;
+  telemetry/events/heartbeat gửi persistent.
+- farm.realtime: fanout exchange; mỗi process API có queue exclusive auto-delete
+  riêng để mọi process đều nhận update cho client của mình.
+- Consumer commit DB → publish realtime có confirm → ack nguồn. Khi replay,
+  dedup DB nhưng vẫn publish realtime; UI dedup event_id. Publish lỗi không ack sớm.
+- Client/API offline có thể lỡ realtime; reconnect bù bằng REST history và trạng thái.
+  Bổ sung GET /api/simulations/{id} (F3) trả status/pending/worker và latest sensors.
+- Payload sai: reject không requeue vô hạn, log lỗi. DLQ/backoff nâng cao là Advanced.
+
+## Kiểm chứng T0.1
+
+Mỗi owner bổ sung schema/examples/tests positive và negative cho farm, từng command,
+event, heartbeat, history, run snapshot và error. Kiểm tra thiếu ID, date sai,
+field đơn vị sai, % sai và type lạ. Hai envelope test trong test_scaffold.py hiện
+chưa bao phủ những contract này; không đánh dấu T0.1 xong chỉ vì chúng pass.

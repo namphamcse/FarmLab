@@ -36,9 +36,9 @@ localStorage. Form chỉ có validation UI, không thay thế validation phía A
 
 | Owner | UI đã có | Công việc tiếp theo |
 |---|---|---|
-| F1 | `features/farm-setup/components/farm-form.tsx`, `farm-list.tsx` | Nối Farm API; thay type demo bằng contract đã thống nhất |
+| F1 | `features/farm-setup/`, `features/history/`, `lib/api-client.ts` | Farm và History API/UI cơ bản |
 | F2 | `features/farm-control/components/control-panel.tsx` | Publish actions qua API; trạng thái queued/applied/failed từ backend |
-| F3 | `features/simulations/components/` | Nối lifecycle, history, heartbeat, WebSocket, export dữ liệu thật |
+| F3 | `features/simulations/` | Lifecycle, live dashboard, heartbeat và WebSocket |
 
 `components/farm-workspace.tsx` ghép các màn hình và quản lý state demo.
 `lib/demo-data.ts` chứa types riêng cho UI, **không phải HTTP/message contract**.
