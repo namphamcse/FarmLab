@@ -1,0 +1,11 @@
+{
+  "event_id": "2de68ecb-0891-4494-83ff-2110c3647413",
+  "type": "WORKER_HEARTBEAT",
+  "worker_id": "worker_01",
+  "occurred_at": "2026-10-24T12:01:05Z",
+  "payload": {
+    "active_simulation_ids": [
+      "bb04a714-d2f3-4989-b414-a6eafb7bb240"
+    ]
+  }
+}

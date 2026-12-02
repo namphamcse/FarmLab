@@ -1,17 +1,17 @@
 # Virtual Farm Lab
 
-Phân công hiện hành: [TASK_ASSIGNMENT.md](TASK_ASSIGNMENT.md), ưu tiên khi khác bản cũ.
+Virtual Farm Lab là dự án mô phỏng nông trại cho môn Hệ phân tán. Mục tiêu MVP
+là chạy nhiều phiên trên hai Worker và theo dõi thay đổi của nông trại từ dashboard.
 
-Khung monorepo cho dự án Distributed Farm Simulation Platform, dựa trên
-[kế hoạch theo feature](Virtual_Farm_Lab_Feature_Based_Plan.md) và
-[đặc tả chức năng](Virtual_Farm_Lab_Application_Features.md).
+**Hiện trạng.** Web có dashboard, quản lý nông trại, điều khiển, lịch sử và
+giám sát Worker bằng dữ liệu mẫu. Tải lại trang sẽ đặt lại dữ liệu demo.
+FastAPI có `/health` và `/docs`. Worker và Consumer có khung khởi động.
 
-**Trạng thái: đã có UI demo; backend/engine vẫn là scaffold.** Web có dashboard,
-quản lý nông trại, điều khiển, lịch sử và giám sát Worker bằng dữ liệu mẫu.
-Tạo/sửa farm, lifecycle và actions chỉ cập nhật state trong phiên trình duyệt;
-tải lại trang sẽ đặt lại dữ liệu. Biểu đồ không chạy engine hoặc nhận telemetry.
-API chỉ có `/health` và `/docs`; router chưa đăng ký endpoint nghiệp vụ.
-Worker/Consumer vẫn báo chưa hiện thực rồi kết thúc.
+Engine đã có kiểu [`SimulationState` và `WeatherReading`](services/simulation-worker/engine/core.py).
+Schema và ví dụ đã có cho cấu hình farm, thời tiết, command, telemetry, event
+và heartbeat. Chuỗi Alembic ban đầu đã có đủ ba migration để tạo sáu bảng.
+Nghiệp vụ API, công thức mô phỏng và luồng RabbitMQ thực tế là
+các phần triển khai tiếp theo.
 
 Xem [hướng dẫn frontend và điểm nối API](apps/web/README.md).
 
@@ -33,25 +33,24 @@ apps/
     app/features/runs/            F3 — Lifecycle/workers
     app/features/history/         F1 — History queries
     app/core/                     Cấu hình và kết nối dùng chung
-    migrations/versions/          Migration do từng owner bổ sung
+    migrations/versions/          Ba migration MVP và các revision về sau
 services/
   simulation-worker/
-    engine/                      Weather/clock (F1), soil/NPK (F2), core (chung)
+    engine/                      Weather/clock (F1), soil/NPK và SimulationState (F2)
     runtime/                     Runner, transport, assignment (F3)
-    config/                      Tham số mô hình cần nhóm thống nhất
+    config/                      Tham số vật lý của mô hình
   telemetry-consumer/            Persistence, dedup, realtime (F3)
-shared/contracts/                JSON Schema và payload mẫu, cả nhóm review
+shared/contracts/                Quy ước API, JSON Schema và bản tin mẫu
 infrastructure/rabbitmq/         Vị trí cấu hình broker (F3)
 tests/                           Vị trí unit, integration, E2E tests
 ```
 
 ## Chạy khung bằng Docker
 
-Cần Docker Engine và Docker Compose. Tại thư mục gốc, tạo cấu hình local
-(bỏ qua bước copy nếu đã có `.env`):
+Cần Docker Engine và Docker Compose. Chạy từ thư mục gốc:
 
 ```powershell
-Copy-Item .env.example .env
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
 docker compose config --quiet
 docker compose up --build
 ```
@@ -64,9 +63,18 @@ docker compose up --build
 
 Compose khai báo đủ Web, API, PostgreSQL, RabbitMQ, 2 Worker và Consumer.
 **Hai Worker và Consumer sẽ ở trạng thái Exited (0)** vì entrypoint chỉ là
-placeholder. Đây chưa phải demo hệ phân tán; các thành viên cần hiện thực vòng
-lặp xử lý trước khi các service này có thể chạy thường trực. Không có bảng DB,
-migration nghiệp vụ, queue/binding hay dữ liệu mẫu được tự động tạo.
+placeholder. Khi cần DB cho phần backend, chạy ba migration Alembic để tạo
+đủ sáu bảng. Lệnh dưới đây cũng dùng được khi chỉ muốn chạy PostgreSQL.
+
+```powershell
+docker compose up -d --wait postgres
+docker compose run --rm --no-deps --build api python -m alembic upgrade head
+docker compose run --rm --no-deps api python -m alembic current
+```
+
+Sau khi migration chạy xong, `current` hiển thị `003_commands (head)`.
+API khởi động với `/health` và `/docs`. Hàng đợi RabbitMQ và dữ liệu mẫu
+cho backend thuộc các bước triển khai tiếp theo.
 
 ```powershell
 docker compose down
@@ -81,8 +89,8 @@ Node.js 22+ và Python 3.12+. Web:
 
 ```powershell
 cd apps/web
-npm ci
-npm run dev
+npm.cmd ci
+npm.cmd run dev
 ```
 
 API (từ thư mục gốc, dùng venv riêng để không thay đổi Python hệ thống):
@@ -99,36 +107,87 @@ Các biến kết nối DB/broker mới được chuẩn bị trong Compose; th�
 phần đọc cấu hình và kết nối khi hiện thực. Nếu chạy service ngoài Docker,
 hostname DB/broker cần là `localhost`.
 
-## Quy ước bàn giao
+## Hướng dẫn
 
-- Người 1: farm, weather/clock, DB core/Alembic, HTTP client và History API/UI.
-- Người 2: actions, publisher, SimulationState, Soil/NPK và UI điều khiển.
-- Người 3 hiện thực lifecycle, worker runtime, consumer, WebSocket,
-  worker monitor và migration/hạ tầng chung.
-- UI là bản demo tương tác. Các file API/engine TODO/stub vẫn là điểm bắt đầu;
-  không coi UI demo là feature end-to-end đã hoàn thành.
-- Contract trong `shared/contracts` là bản nháp từ tài liệu, cần cả 3 review
-  trước khi code; không tự ý đổi tên field hoặc đơn vị.
-- Mỗi run chỉ có một Worker ghi state; API không chạy simulation engine.
-- Mỗi feature tự viết migration cho bảng mình sở hữu và test theo tiêu chí
-  nghiệm thu trong kế hoạch. Không tạo migration rỗng để giả lập bảng đã có.
-- Nhánh theo feature, ví dụ `feature/farm-setup`, `feature/irrigation`,
-  `feature/live-dashboard`. Nội dung PR cần nêu cách test/demo.
+Sau khi lấy code về, mỗi người chạy `alembic upgrade head` theo lệnh Docker
+ở trên để có sáu bảng trên DB phát triển của mình. Chuỗi
+`001_farms → 002_runs_workers_readings → 003_commands` do Alembic xử lý.
+Khi kiểm tra phần riêng, dùng dữ liệu mẫu đúng contract cho các phần chưa ghép.
+[Các trường, đơn vị, quy tắc định tuyến và bản tin mẫu](shared/contracts/README.md)
 
-Chi tiết phần cần chốt: [contracts](shared/contracts/README.md).
-UI có xuất CSV dữ liệu lịch sử mẫu; chưa xuất lịch sử từ backend.
-Chưa hiện thực auto-irrigation, checkpoint, failover hay recovery.
+### F1 — Nông trại, thời tiết và lịch sử
+
+1. **Bàn giao sớm kết nối DB và model dùng chung.** Trong
+   `shared/python/farmlab_shared/db/`, F1 dựng Base, cách tạo session và quy
+   ước import model cho API và Consumer. F1 khai báo model `farms`, F2 khai
+   báo `simulation_commands`, F3 khai báo các bảng phiên, Worker, sự kiện
+   và số đo. Mỗi bảng có một định nghĩa dùng chung. Trong lúc chờ Base/session,
+   F2 và F3 có thể test logic với repository giả.
+2. **Nối farm và viết thời tiết.** Tạo, xem và sửa farm qua API, dùng chung
+   cách gọi HTTP và xử lý lỗi ở frontend. Viết đồng hồ ảo và bốn preset thời
+   tiết. Kiểm tra tạo farm rồi tải lại trang vẫn thấy dữ liệu. Kiểm tra
+   đồng hồ tiến đúng tốc độ và cùng seed cho cùng chuỗi thời tiết.
+3. **Làm lịch sử bằng dữ liệu mẫu.** Tạo fixture cho một phiên, vài số đo
+   và lệnh mẫu để kiểm tra lọc, phân trang và trạng thái rỗng. Khi ghép,
+   dùng số đo Consumer của F3 đã lưu và lệnh thật do API của F2 ghi.
+
+### F2 — Điều khiển và mô hình đất
+
+1. **Test mô hình bằng thời tiết mẫu.** Truyền `WeatherReading` cố định
+   với mưa 0 và 6 mm/giờ. Với bước mô phỏng 30 phút, 6 mm/giờ tương đương
+   3 mm nước mưa trước thất thoát. Tách ca tưới, bón phân và thoát nước để
+   kiểm tra cân bằng nước và thay đổi N/P/K. Ghi rõ đơn vị và giả định của mô hình.
+2. **Làm API và UI điều khiển bằng phiên mẫu.** Dùng một phiên RUNNING
+   gán cho `worker_01` và một bộ gửi lệnh giả để kiểm tra payload, đích gửi,
+   trạng thái lệnh và trường hợp gửi lại cùng `command_id`. UI đọc trạng
+   thái từ API và số đo từ dashboard.
+3. **Khi ghép**, cho Worker truyền thời tiết thật của F1 vào mô hình đất
+   và thay bộ gửi giả bằng kết nối RabbitMQ. Publisher dùng `worker_id`
+   của phiên để gửi đến đúng Worker. Kiểm tra gửi lại cùng ID chỉ áp dụng
+   một lần và báo đúng kết quả về UI.
+
+### F3 — Phiên, Worker và realtime
+
+1. **Bàn giao sớm cách định tuyến.** Dựng exchange `farm.commands` kiểu
+   direct và hàng đợi riêng theo Worker. Ví dụ, routing key `worker_01`
+   đi vào `farm.commands.worker_01`. Cung cấp một lệnh Start mẫu để F2
+   kiểm tra publisher khi hàng đợi sẵn sàng.
+2. **Kiểm tra đường đi với mô hình giả.** Cho Worker trả một bộ số đo cố
+   định đúng schema. Dùng phiên và lệnh mẫu để kiểm tra lifecycle và luồng
+   Worker → RabbitMQ → Consumer → PostgreSQL → API → WebSocket → dashboard.
+   Mỗi phiên chỉ có một Worker cập nhật trạng thái. Kiểm tra Consumer nhận
+   lại cùng `event_id` chỉ lưu một lần.
+3. **Khi ghép**, thay mô hình giả bằng đồng hồ và thời tiết của F1, đất
+   và NPK của F2. Chạy hai farm trên hai Worker, tắt một Worker và xác nhận
+   farm trên Worker còn lại vẫn gửi số đo. Thử khởi động lại Consumer để
+   kiểm tra nó xử lý tiếp bản tin đang chờ.
+
+Mỗi PR ghi cách chạy test phần riêng và dữ liệu mẫu đã dùng. Giữ nguyên tên
+trường, đơn vị và routing key của MVP. Khi cần đổi schema DB, thêm revision
+mới theo bảng do từng feature phụ trách. Tưới tự động, CSV từ dữ liệu thật,
+checkpoint, failover và recovery thuộc Advanced.
+
+## Mốc triển khai MVP
+
+1. **Tuần 1** — Chạy migration có sẵn, bàn giao kết nối DB và hàng đợi, kiểm thử riêng các mô hình.
+2. **Tuần 2** — Tạo farm từ giao diện, bắt đầu phiên, tưới và thấy độ ẩm cập nhật trên dashboard.
+3. **Tuần 3** — Hoàn thiện điều khiển phiên, xem lịch sử và chạy hai farm trên hai Worker.
+4. **Tuần 4** — Kiểm thử khi tắt một Worker hoặc khởi động lại Consumer, sửa lỗi tích hợp và tập demo.
 
 ## Kiểm tra khi bắt đầu hiện thực
 
 ```powershell
 docker compose config --quiet
-cd apps/web
-npm run typecheck
-npm run build
+.venv/Scripts/python -m pip install -r apps/api/requirements.txt -r requirements-dev.txt
+.venv/Scripts/python -m pytest
+
+Push-Location apps/web
+npm.cmd test
+npm.cmd run typecheck
+npm.cmd run build
+Pop-Location
 ```
 
-Các thư mục test hiện chỉ giữ vị trí và ghi phạm vi kiểm thử; chưa có test nghiệp
-vụ. Python dependencies nằm trong `requirements.txt` từng service;
-`requirements-dev.txt` chứa công cụ kiểm thử. Frontend đã có `package-lock.json`
-và dùng `npm ci`. Nhóm vẫn cần khóa Python dependency/image khi thống nhất môi trường.
+Test Python kiểm tra API bootstrap, khởi tạo SimulationState và schema bản tin.
+Test frontend kiểm tra các thao tác trên UI demo. Tạo `.venv` và chạy
+`npm ci` theo hướng dẫn ở trên trước khi kiểm thử.

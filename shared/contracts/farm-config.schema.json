@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://virtual-farm-lab.invalid/contracts/farm-config.schema.json",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "weather": {
+      "enum": [
+        "sunny",
+        "cloudy",
+        "rainy",
+        "storm"
+      ]
+    },
+    "soil": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "enum": [
+            "sandy",
+            "loam",
+            "clay"
+          ]
+        },
+        "initial_moisture_percent": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        }
+      },
+      "required": [
+        "type",
+        "initial_moisture_percent"
+      ],
+      "additionalProperties": false
+    },
+    "area_m2": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "simulation": {
+      "type": "object",
+      "properties": {
+        "speed_multiplier": {
+          "enum": [
+            1,
+            60,
+            360
+          ]
+        },
+        "random_seed": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "speed_multiplier",
+        "random_seed"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "name",
+    "weather",
+    "soil",
+    "area_m2",
+    "simulation"
+  ],
+  "additionalProperties": false
+}

@@ -1,6 +1,6 @@
 {
-  "command_id": "cmd_001",
-  "simulation_id": "sim_001",
+  "command_id": "257cb1dd-eb58-4b5b-a146-78f3b3311e27",
+  "simulation_id": "bb04a714-d2f3-4989-b414-a6eafb7bb240",
   "type": "IRRIGATE",
   "payload": { "water_liters": 50 },
   "created_at": "2026-10-24T12:00:00Z"

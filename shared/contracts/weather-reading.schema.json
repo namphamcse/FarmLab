@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://virtual-farm-lab.invalid/contracts/weather-reading.schema.json",
+  "type": "object",
+  "properties": {
+    "temperature_c": { "type": "number" },
+    "air_humidity_percent": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "light_lux": {
+      "type": "number",
+      "minimum": 0
+    },
+    "rainfall_mm_h": {
+      "type": "number",
+      "minimum": 0
+    },
+    "wind_speed_m_s": {
+      "type": "number",
+      "minimum": 0
+    }
+  },
+  "required": [
+    "temperature_c",
+    "air_humidity_percent",
+    "light_lux",
+    "rainfall_mm_h",
+    "wind_speed_m_s"
+  ],
+  "additionalProperties": false
+}

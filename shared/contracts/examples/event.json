@@ -1,0 +1,11 @@
+{
+  "event_id": "38a95bef-1ef3-4a9d-a7bc-09588255cfb4",
+  "type": "ACTION_APPLIED",
+  "worker_id": "worker_01",
+  "simulation_id": "bb04a714-d2f3-4989-b414-a6eafb7bb240",
+  "sequence": 2,
+  "occurred_at": "2026-10-24T12:01:00Z",
+  "payload": {
+    "command_id": "257cb1dd-eb58-4b5b-a146-78f3b3311e27"
+  }
+}

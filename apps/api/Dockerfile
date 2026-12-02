@@ -4,6 +4,7 @@ WORKDIR /app
 COPY apps/api/requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 COPY apps/api/app ./app
+COPY apps/api/alembic.ini ./alembic.ini
 COPY apps/api/migrations ./migrations
 COPY shared/contracts /shared/contracts
 EXPOSE 8000

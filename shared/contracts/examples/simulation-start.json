@@ -1,0 +1,17 @@
+{
+  "command_id": "bfac96b0-33fe-4a6a-b7bb-4ba9996132d1",
+  "simulation_id": "bb04a714-d2f3-4989-b414-a6eafb7bb240",
+  "type": "SIMULATION_START",
+  "payload": {
+    "farm_id": "acb83f9f-f078-4c42-b514-445ea19802b6",
+    "farm_config": {
+      "name": "Farm A",
+      "weather": "sunny",
+      "soil": { "type": "loam", "initial_moisture_percent": 30.0 },
+      "area_m2": 100.0,
+      "simulation": { "speed_multiplier": 60, "random_seed": 42 }
+    },
+    "simulated_time": "2026-10-24T12:00:00Z"
+  },
+  "created_at": "2026-10-24T12:00:00Z"
+}

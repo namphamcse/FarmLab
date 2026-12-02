@@ -1,29 +1,94 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Telemetry envelope (draft)",
+  "$id": "https://virtual-farm-lab.invalid/contracts/telemetry.schema.json",
   "type": "object",
-  "required": ["event_id", "farm_id", "simulation_id", "worker_id", "sequence", "simulated_time", "sensors"],
   "properties": {
-    "event_id": { "type": "string" },
-    "farm_id": { "type": "string" },
-    "simulation_id": { "type": "string" },
-    "worker_id": { "type": "string" },
-    "sequence": { "type": "integer" },
-    "simulated_time": { "type": "string", "format": "date-time" },
+    "event_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "farm_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "simulation_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "worker_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,64}$"
+    },
+    "sequence": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "simulated_time": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$"
+    },
     "sensors": {
       "type": "object",
-      "required": ["temperature_c", "air_humidity_percent", "light_lux", "rainfall_mm_h", "wind_speed_m_s", "soil_moisture_percent", "nitrogen_mg_kg", "phosphorus_mg_kg", "potassium_mg_kg"],
       "properties": {
-        "temperature_c": { "type": "number", "description": "degrees Celsius" },
-        "air_humidity_percent": { "type": "number", "description": "%" },
-        "light_lux": { "type": "number", "description": "lux" },
-        "rainfall_mm_h": { "type": "number", "description": "mm/h" },
-        "wind_speed_m_s": { "type": "number", "description": "m/s" },
-        "soil_moisture_percent": { "type": "number", "description": "% volumetric moisture; depth to be agreed" },
-        "nitrogen_mg_kg": { "type": "number", "description": "mg/kg" },
-        "phosphorus_mg_kg": { "type": "number", "description": "mg/kg" },
-        "potassium_mg_kg": { "type": "number", "description": "mg/kg" }
-      }
+        "temperature_c": { "type": "number" },
+        "air_humidity_percent": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "light_lux": {
+          "type": "number",
+          "minimum": 0
+        },
+        "rainfall_mm_h": {
+          "type": "number",
+          "minimum": 0
+        },
+        "wind_speed_m_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "soil_moisture_percent": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "nitrogen_mg_kg": {
+          "type": "number",
+          "minimum": 0
+        },
+        "phosphorus_mg_kg": {
+          "type": "number",
+          "minimum": 0
+        },
+        "potassium_mg_kg": {
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "temperature_c",
+        "air_humidity_percent",
+        "light_lux",
+        "rainfall_mm_h",
+        "wind_speed_m_s",
+        "soil_moisture_percent",
+        "nitrogen_mg_kg",
+        "phosphorus_mg_kg",
+        "potassium_mg_kg"
+      ],
+      "additionalProperties": false
     }
-  }
+  },
+  "required": [
+    "event_id",
+    "farm_id",
+    "simulation_id",
+    "worker_id",
+    "sequence",
+    "simulated_time",
+    "sensors"
+  ],
+  "additionalProperties": false
 }

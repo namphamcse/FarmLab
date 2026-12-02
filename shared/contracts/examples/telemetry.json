@@ -1,7 +1,7 @@
 {
-  "event_id": "evt_000001",
-  "farm_id": "farm_001",
-  "simulation_id": "sim_001",
+  "event_id": "ddaac4ef-c127-49ad-8fc8-3a1a880b5dd5",
+  "farm_id": "acb83f9f-f078-4c42-b514-445ea19802b6",
+  "simulation_id": "bb04a714-d2f3-4989-b414-a6eafb7bb240",
   "worker_id": "worker_01",
   "sequence": 1,
   "simulated_time": "2026-10-24T12:01:00Z",

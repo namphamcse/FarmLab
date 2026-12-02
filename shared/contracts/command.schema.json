@@ -1,14 +1,172 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Command envelope (draft)",
-  "description": "Envelope from the project plan. Per-command payload validation is TODO F2/F3.",
+  "$id": "https://virtual-farm-lab.invalid/contracts/command.schema.json",
   "type": "object",
-  "required": ["command_id", "simulation_id", "type", "payload", "created_at"],
   "properties": {
-    "command_id": { "type": "string" },
-    "simulation_id": { "type": "string" },
-    "type": { "type": "string" },
+    "command_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "simulation_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "type": {
+      "type": "string",
+      "minLength": 1
+    },
     "payload": { "type": "object" },
-    "created_at": { "type": "string", "format": "date-time" }
-  }
+    "created_at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$"
+    }
+  },
+  "required": [
+    "command_id",
+    "simulation_id",
+    "type",
+    "payload",
+    "created_at"
+  ],
+  "additionalProperties": false,
+  "oneOf": [
+    {
+      "properties": {
+        "type": { "const": "SIMULATION_START" },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "farm_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "farm_config": {
+              "$ref": "farm-config.schema.json"
+            },
+            "simulated_time": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "Z$"
+            }
+          },
+          "required": [
+            "farm_id",
+            "farm_config",
+            "simulated_time"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "properties": {
+        "type": { "const": "SIMULATION_PAUSE" },
+        "payload": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "properties": {
+        "type": { "const": "SIMULATION_RESUME" },
+        "payload": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "properties": {
+        "type": { "const": "SIMULATION_STOP" },
+        "payload": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "properties": {
+        "type": { "const": "IRRIGATE" },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "water_liters": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          },
+          "required": [
+            "water_liters"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "properties": {
+        "type": { "const": "FERTILIZE" },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "fertilizer_kg": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "n_percent": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "p2o5_percent": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "k2o_percent": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100
+            }
+          },
+          "required": [
+            "fertilizer_kg",
+            "n_percent",
+            "p2o5_percent",
+            "k2o_percent"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "properties": {
+        "type": { "const": "CHANGE_WEATHER" },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "weather": {
+              "enum": [
+                "sunny",
+                "cloudy",
+                "rainy",
+                "storm"
+              ]
+            }
+          },
+          "required": [
+            "weather"
+          ],
+          "additionalProperties": false
+        }
+      }
+    }
+  ]
 }

@@ -1,10 +1,35 @@
-# Contracts MVP — quyết định triển khai v0.2
+# Contracts MVP
 
-Scope/owner theo [TASK_ASSIGNMENT](../../TASK_ASSIGNMENT.md). Quyết định dưới đây
-đã chốt; schema JSON hiện tại vẫn là draft envelope, chưa validate payload đầy đủ.
-T0.1 phải bổ sung schema/examples/tests trước khi coi contract implementation hoàn tất.
+Phần giao tiếp giữa các mô hình và các tiến trình dùng kiểu Python, JSON Schema
+và ví dụ trong thư mục này. Schema chỉ kiểm tra dữ liệu khi service gọi validator.
+Khi nạp các schema, đăng ký chúng theo `$id` từ file local để resolve `$ref`;
+địa chỉ `.invalid` chỉ là ID, không phải URL tải file.
+
+## State và đầu ra mô hình
+
+Kiểu Python nằm ở [engine/core.py](../../services/simulation-worker/engine/core.py).
+`SimulationState` lưu thời gian ảo UTC, weather preset hiện tại, số đo thời tiết
+gần nhất, nước trong lớp đất theo mm và khối lượng N/P/K nguyên tố theo gram.
+`FarmConfig` là bản chụp cấu hình của phiên. F3 giữ riêng ID, lifecycle, sequence,
+RNG theo seed và tập command ID đã xử lý.
+
+F3 gọi `from_config` với độ sâu lớp đất và lượng NPK ban đầu từ bộ tham số của F2.
+Cùng một bộ tham số phải được dùng để khởi tạo, tính ở mỗi tick và xuất số đo.
+Độ ẩm ban đầu 30% với lớp đất giả định sâu 200 mm cho 60 mm nước lưu trong đất.
+Giá trị weather ban đầu là `None` đến khi F1 có số đo đầu tiên.
+
+Thứ tự mỗi tick là weather → soil → nutrients. F1 trả `WeatherReading` theo
+[schema thời tiết](weather-reading.schema.json). F2 trả `SoilBalance` gồm lượng
+nước cuối tick và lượng thoát trong tick, rồi dùng nó tính `NutrientStock`.
+F3 ghi các kết quả bằng `with_updates` và tăng đồng hồ theo số giây **mô phỏng**.
+Mưa 6 mm/giờ trong tick 1.800 giây tương đương 3 mm nước trước thất thoát.
+Khi xuất telemetry, độ ẩm = nước (mm) / độ sâu đất (mm) × 100. NPK tính bằng
+gram × 1.000 / khối lượng đất khô (kg) để ra mg/kg.
 
 ## Kiến trúc
+
+Schema PostgreSQL tham chiếu và thứ tự Alembic nằm ở
+[Database migrations](../../apps/api/migrations/README.md).
 
 Worker không dùng PostgreSQL trong MVP. API ghi farm/config, run và command ban đầu;
 Consumer ghi kết quả thực thi, telemetry và heartbeat. API gửi config snapshot trong
@@ -16,7 +41,8 @@ hàng đợi serialize ticks/actions; F2 sở hữu áp dụng action trong mỗ
 
 ## REST API
 
-ID triển khai dùng UUID string, timestamp UTC ISO 8601 có Z. ID ví dụ cũ chỉ minh họa.
+ID farm, phiên, lệnh và bản tin dùng UUID string. Worker ID dùng tên cấu hình
+như `worker_01`. Timestamp dùng UTC ISO 8601 có Z.
 
 | Owner | Method | Path | Kết quả |
 |---|---|---|---|
@@ -58,6 +84,8 @@ và actions cùng ghi simulation_commands (F2 model, F3 dùng cho lifecycle).
 | CHANGE_WEATHER | {weather}, một trong 4 presets | F2 + F1 model |
 
 Phân bón dùng nhãn N–P2O5–K2O; F2 ghi hệ số quy đổi P/K nguyên tố trong config.
+Validator nghiệp vụ kiểm tra số hữu hạn và tổng ba phần trăm phân bón ≤ 100.
+JSON Schema kiểm tra từng trường, còn tổng là quy tắc liên trường.
 Reset là thao tác API tạo run mới, không có command SIMULATION_RESET.
 Advanced mới định nghĩa payload auto-irrigation/scenario.
 State: READY → RUNNING → PAUSED → RUNNING; RUNNING/PAUSED → STOPPED.
@@ -99,8 +127,12 @@ muộn vẫn có thể lưu history; command terminal không bị hạ lại que
 
 - farm.commands: durable direct exchange; queue durable farm.commands.<worker_id>,
   routing key worker_id. Không dùng competing queue cho các Worker stateful.
+  START lấy Worker vừa được gán. Các lệnh sau lấy `worker_id` từ bản ghi phiên
+  ở API. Ví dụ, phiên thuộc `worker_02` dùng key `worker_02` và đi vào queue
+  `farm.commands.worker_02`. Client chỉ xác định phiên, không chọn Worker.
 - farm.events: durable topic exchange; durable queue farm.events.persist bind #;
   telemetry/events/heartbeat gửi persistent.
+  Routing key tương ứng là `telemetry`, `event.<type>` và `worker.heartbeat`.
 - farm.realtime: fanout exchange; mỗi process API có queue exclusive auto-delete
   riêng để mọi process đều nhận update cho client của mình.
 - Consumer commit DB → publish realtime có confirm → ack nguồn. Khi replay,
@@ -109,9 +141,8 @@ muộn vẫn có thể lưu history; command terminal không bị hạ lại que
   Bổ sung GET /api/simulations/{id} (F3) trả status/pending/worker và latest sensors.
 - Payload sai: reject không requeue vô hạn, log lỗi. DLQ/backoff nâng cao là Advanced.
 
-## Kiểm chứng T0.1
+## Kiểm chứng
 
-Mỗi owner bổ sung schema/examples/tests positive và negative cho farm, từng command,
-event, heartbeat, history, run snapshot và error. Kiểm tra thiếu ID, date sai,
-field đơn vị sai, % sai và type lạ. Hai envelope test trong test_scaffold.py hiện
-chưa bao phủ những contract này; không đánh dấu T0.1 xong chỉ vì chúng pass.
+Test đọc các ví dụ FARM/START, thời tiết, command, telemetry, event và heartbeat.
+Schema cho REST history, run snapshot, error và các model vật lý thuộc phần
+triển khai API/engine tiếp theo.

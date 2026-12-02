@@ -1,6 +1,6 @@
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["apps/api"]
+pythonpath = ["apps/api", "services/simulation-worker"]
 addopts = "-ra"
 asyncio_default_fixture_loop_scope = "function"
 markers = [
