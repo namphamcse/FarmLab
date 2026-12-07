@@ -9,10 +9,11 @@ from __future__ import annotations
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Body, Depends, Query, Request, status
+from fastapi import APIRouter, Body, Depends, Query, Request, WebSocket, WebSocketDisconnect, status
 
 from app.core.config import get_settings
 from app.core.database import get_session_factory
+from app.features.runs.realtime import RealtimeHub
 from app.features.runs.schema import (
     LifecycleCommandRequest,
     ResetSimulationRequest,
@@ -203,3 +204,29 @@ async def list_workers(
     """Return Worker nodes, online/offline status, active run counts and assigned runs."""
 
     return await service.list_workers(limit=limit, offset=offset)
+
+
+@router.websocket("/ws/simulations/{simulation_id}")
+async def simulation_realtime_ws(
+    websocket: WebSocket,
+    simulation_id: uuid.UUID,
+) -> None:
+    """Stream realtime telemetry and lifecycle events exclusively for ``simulation_id``."""
+
+    hub: RealtimeHub | None = getattr(websocket.app.state, "realtime_hub", None)
+    if hub is None:
+        hub = RealtimeHub()
+        websocket.app.state.realtime_hub = hub
+
+    sim_key = str(simulation_id)
+    await hub.subscribe(sim_key, websocket)
+    try:
+        while True:
+            # Keep socket open until client disconnects; ignore client keepalive text.
+            await websocket.receive_text()
+    except WebSocketDisconnect:
+        pass
+    except Exception:
+        pass
+    finally:
+        await hub.unsubscribe(sim_key, websocket)

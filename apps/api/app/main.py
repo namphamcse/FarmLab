@@ -15,6 +15,7 @@ from app.features.actions.router import router as actions_router
 from app.features.farms.router import router as farms_router
 from app.features.history.router import router as history_router
 from app.features.runs.errors import register_error_handlers
+from app.features.runs.realtime import RealtimeHub, RealtimeListener
 from app.features.runs.router import router as runs_router
 from farmlab_shared.messaging import CommandPublisher, PublishError
 
@@ -23,11 +24,17 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(application: FastAPI) -> AsyncIterator[None]:
-    """Manage shared CommandPublisher (and RealtimeListener in Step 9) without blocking liveness."""
+    """Manage shared CommandPublisher and RealtimeListener without blocking liveness."""
 
     settings = get_settings()
     publisher = CommandPublisher(settings.amqp_url)
+    realtime_hub = RealtimeHub()
+    realtime_listener = RealtimeListener(amqp_url=settings.amqp_url, hub=realtime_hub)
+
     application.state.command_publisher = publisher
+    application.state.realtime_hub = realtime_hub
+    application.state.realtime_listener = realtime_listener
+
     try:
         await publisher.start(max_attempts=1)
     except PublishError as exc:
@@ -36,9 +43,12 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
             exc,
         )
 
+    realtime_listener.start()
+
     try:
         yield
     finally:
+        await realtime_listener.stop()
         await publisher.close()
 
 
