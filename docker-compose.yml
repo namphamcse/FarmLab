@@ -52,6 +52,7 @@ services:
       dockerfile: apps/api/Dockerfile
     environment:
       <<: *python-environment
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
     ports:
       - "127.0.0.1:8000:8000"
     healthcheck:

@@ -1,14 +1,46 @@
-"""Application bootstrap only; no business endpoints are implemented."""
+"""Virtual Farm Lab FastAPI application entrypoint."""
 
+from __future__ import annotations
+
+import logging
 import os
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.core.config import get_settings
 from app.features.actions.router import router as actions_router
 from app.features.farms.router import router as farms_router
 from app.features.history.router import router as history_router
+from app.features.runs.errors import register_error_handlers
 from app.features.runs.router import router as runs_router
+from farmlab_shared.messaging import CommandPublisher, PublishError
+
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(application: FastAPI) -> AsyncIterator[None]:
+    """Manage shared CommandPublisher (and RealtimeListener in Step 9) without blocking liveness."""
+
+    settings = get_settings()
+    publisher = CommandPublisher(settings.amqp_url)
+    application.state.command_publisher = publisher
+    try:
+        await publisher.start(max_attempts=1)
+    except PublishError as exc:
+        logger.warning(
+            "RabbitMQ not reachable at API startup (%s); publisher will connect lazily.",
+            exc,
+        )
+
+    try:
+        yield
+    finally:
+        await publisher.close()
+
 
 cors_origins = [
     origin.strip()
@@ -18,7 +50,12 @@ cors_origins = [
     if origin.strip()
 ]
 
-app = FastAPI(title="Virtual Farm Lab", version="0.1.0", description="Project scaffold")
+app = FastAPI(
+    title="Virtual Farm Lab",
+    version="0.1.0",
+    description="Virtual Farm Lab distributed simulation API",
+    lifespan=lifespan,
+)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=cors_origins,
@@ -26,6 +63,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+register_error_handlers(app)
+
 app.include_router(farms_router)
 app.include_router(actions_router)
 app.include_router(runs_router)
