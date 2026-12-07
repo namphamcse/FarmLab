@@ -2,3 +2,4 @@ aio-pika>=9,<10
 pydantic-settings>=2,<3
 SQLAlchemy>=2,<3
 psycopg[binary]>=3.2,<4
+jsonschema[format-nongpl]>=4,<5
