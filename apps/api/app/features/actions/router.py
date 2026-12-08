@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-from functools import lru_cache
 from typing import Annotated, Any
 from uuid import UUID, uuid4
 
@@ -12,10 +11,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
-from sqlalchemy import create_engine
-from sqlalchemy.engine import make_url
-from sqlalchemy.orm import Session, sessionmaker
-
+from app.core.database import get_session_factory
 from app.core.messaging import RabbitMQCommandPublisher
 from .repository import (
     SimulationConflictError,
@@ -24,9 +20,6 @@ from .repository import (
 )
 from .schemas import ActionCommandListResponse, ActionCommandResponse, ActionCreateRequest
 from .service import ActionService, BrokerUnavailableError
-
-DEFAULT_DATABASE_URL = "postgresql+psycopg://farmlab:farmlab_dev@localhost:5432/farmlab"
-
 
 def _error_response(
     *,
@@ -95,20 +88,10 @@ class ContractErrorRoute(APIRoute):
         return custom_route_handler
 
 
-@lru_cache(maxsize=4)
-def _get_session_factory(database_url: str) -> sessionmaker[Session]:
-    url = make_url(database_url)
-    if url.drivername in {"postgres", "postgresql"}:
-        url = url.set(drivername="postgresql+psycopg")
-    engine = create_engine(url, pool_pre_ping=True)
-    return sessionmaker(bind=engine, expire_on_commit=False)
-
-
 def get_actions_service() -> ActionService:
     """Lazy-construct the default PostgreSQL + RabbitMQ ActionService when an endpoint runs."""
-    database_url = os.getenv("DATABASE_URL", DEFAULT_DATABASE_URL)
     amqp_url = os.getenv("AMQP_URL")
-    session_factory = _get_session_factory(database_url)
+    session_factory = get_session_factory()
     repository = SqlAlchemyActionRepository(session_factory)
     publisher = RabbitMQCommandPublisher(amqp_url=amqp_url)
     return ActionService(repository=repository, publisher=publisher)

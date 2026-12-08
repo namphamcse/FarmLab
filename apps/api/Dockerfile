@@ -7,5 +7,7 @@ COPY apps/api/app ./app
 COPY apps/api/alembic.ini ./alembic.ini
 COPY apps/api/migrations ./migrations
 COPY shared/contracts /shared/contracts
+COPY shared/python /shared-python
+ENV PYTHONPATH=/shared-python
 EXPOSE 8000
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

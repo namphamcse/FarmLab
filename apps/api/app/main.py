@@ -1,4 +1,4 @@
-"""Application bootstrap only; no business endpoints are implemented."""
+"""Virtual Farm Lab HTTP application."""
 
 import os
 
@@ -18,7 +18,7 @@ cors_origins = [
     if origin.strip()
 ]
 
-app = FastAPI(title="Virtual Farm Lab", version="0.1.0", description="Project scaffold")
+app = FastAPI(title="Virtual Farm Lab", version="0.1.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=cors_origins,

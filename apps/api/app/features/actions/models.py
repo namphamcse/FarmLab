@@ -8,17 +8,11 @@ from uuid import UUID
 
 from sqlalchemy import CheckConstraint, DateTime, Index, JSON, Text, UniqueConstraint, Uuid, func
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
-
-try:
-    from farmlab_shared.db import Base as SharedBase
-except ImportError:
-
-    class SharedBase(DeclarativeBase):
-        """Fallback DeclarativeBase until F1 delivers farmlab_shared.db."""
+from sqlalchemy.orm import Mapped, mapped_column
+from farmlab_shared.db import Base
 
 
-class SimulationCommand(SharedBase):
+class SimulationCommand(Base):
     """ORM mapping matching `003_commands.py` and `mvp_schema.sql`."""
 
     __tablename__ = "simulation_commands"

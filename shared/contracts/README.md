@@ -54,6 +54,7 @@ như `worker_01`. Timestamp dùng UTC ISO 8601 có Z.
 | F3 | POST | /api/simulations/{id}/reset | Chỉ STOPPED, không pending; tạo run mới từ snapshot, 201 READY, giữ run cũ |
 | F3 | POST | /api/simulations/{id}/start | Start run READY do Reset tạo; 202 |
 | F1 | GET | /api/simulations/{id}/history | Sensor và commands, from/to UTC, limit/offset |
+| F1 | GET | /api/farms/{farm_id}/simulations | Danh sách phiên cho bộ chọn lịch sử; mới nhất trước |
 | F3 | GET | /api/workers | Online/offline, last_seen_at, assigned runs |
 | F3 | WS | /ws/simulations/{id} | Telemetry/events đúng run |
 

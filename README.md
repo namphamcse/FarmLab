@@ -3,15 +3,11 @@
 Virtual Farm Lab là dự án mô phỏng nông trại cho môn Hệ phân tán. Mục tiêu MVP
 là chạy nhiều phiên trên hai Worker và theo dõi thay đổi của nông trại từ dashboard.
 
-**Hiện trạng.** Web có dashboard, quản lý nông trại, điều khiển, lịch sử và
-giám sát Worker bằng dữ liệu mẫu. Tải lại trang sẽ đặt lại dữ liệu demo.
-FastAPI có `/health` và `/docs`. Worker và Consumer có khung khởi động.
-
-Engine đã có kiểu [`SimulationState` và `WeatherReading`](services/simulation-worker/engine/core.py).
-Schema và ví dụ đã có cho cấu hình farm, thời tiết, command, telemetry, event
-và heartbeat. Chuỗi Alembic ban đầu đã có đủ ba migration để tạo sáu bảng.
-Nghiệp vụ API, công thức mô phỏng và luồng RabbitMQ thực tế là
-các phần triển khai tiếp theo.
+**Hiện trạng.** Web mặc định đọc, tạo và sửa farm qua FastAPI và PostgreSQL.
+Màn hình lịch sử đọc số đo và lệnh đã lưu theo phiên. F1 có DB session dùng
+chung, đồng hồ ảo và thời tiết theo seed. F2 có mô hình đất/NPK và Actions API.
+Worker runtime và Consumer vẫn là khung, nên lịch sử trên DB mới sẽ trống
+cho đến khi có phiên và dữ liệu được ghi. Alembic tạo đủ sáu bảng.
 
 Xem [hướng dẫn frontend và điểm nối API](apps/web/README.md).
 
@@ -55,7 +51,7 @@ docker compose config --quiet
 docker compose up --build
 ```
 
-- Web UI demo: <http://localhost:3000>
+- Web: <http://localhost:3000>
 - FastAPI docs: <http://localhost:8000/docs>
 - API liveness: <http://localhost:8000/health> (không kiểm tra DB/broker)
 - RabbitMQ management: <http://localhost:15672>, tài khoản theo `.env`
@@ -73,8 +69,9 @@ docker compose run --rm --no-deps api python -m alembic current
 ```
 
 Sau khi migration chạy xong, `current` hiển thị `003_commands (head)`.
-API khởi động với `/health` và `/docs`. Hàng đợi RabbitMQ và dữ liệu mẫu
-cho backend thuộc các bước triển khai tiếp theo.
+Tạo farm trên web sau khi migration hoàn tất. Có thể tải lại trang để kiểm tra
+dữ liệu đã lưu. Đặt `NEXT_PUBLIC_DEMO_MODE=true` trong `.env` khi muốn chạy
+giao diện mô phỏng demo.
 
 ```powershell
 docker compose down
@@ -85,7 +82,7 @@ Dockerfile web dùng development server; cấu hình production là việc tiế
 
 ## Chạy từng phần trên máy
 
-Node.js 22+ và Python 3.12+. Web:
+Node.js 22+ và Python 3.12+. Chạy web trong terminal riêng:
 
 ```powershell
 cd apps/web
@@ -98,6 +95,8 @@ API (từ thư mục gốc, dùng venv riêng để không thay đổi Python h�
 ```powershell
 python -m venv .venv
 .venv/Scripts/python -m pip install -r apps/api/requirements.txt
+$env:PYTHONPATH = (Resolve-Path shared/python).Path
+$env:DATABASE_URL = "postgresql+psycopg://farmlab:farmlab_dev@localhost:5432/farmlab"
 .venv/Scripts/python -m uvicorn app.main:app --app-dir apps/api --reload
 ```
 
@@ -179,7 +178,7 @@ checkpoint, failover và recovery thuộc Advanced.
 ```powershell
 docker compose config --quiet
 .venv/Scripts/python -m pip install -r apps/api/requirements.txt -r requirements-dev.txt
-.venv/Scripts/python -m pytest
+.venv/Scripts/python -m pytest tests/unit
 
 Push-Location apps/web
 npm.cmd test
@@ -188,6 +187,6 @@ npm.cmd run build
 Pop-Location
 ```
 
-Test Python kiểm tra API bootstrap, khởi tạo SimulationState và schema bản tin.
-Test frontend kiểm tra các thao tác trên UI demo. Tạo `.venv` và chạy
-`npm ci` theo hướng dẫn ở trên trước khi kiểm thử.
+Để chạy test tích hợp F1, đặt `F1_TEST_DATABASE_URL` trỏ đến PostgreSQL dành cho
+kiểm thử và chạy `.venv/Scripts/python -m pytest tests/integration/test_f1_postgres.py`.
+Test tạo schema riêng, áp dụng migration, kiểm tra lưu farm và lịch sử, rồi xóa schema.

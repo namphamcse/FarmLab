@@ -14,12 +14,14 @@ export function FarmList({
   onSelect,
   onEdit,
   onCreate,
+  demo = true,
 }: {
   farms: Farm[];
   selectedId: string;
   onSelect: (farm: Farm) => void;
   onEdit: (farm: Farm) => void;
   onCreate: () => void;
+  demo?: boolean;
 }) {
   return (
     <div className="farm-grid">
@@ -28,9 +30,11 @@ export function FarmList({
           <div className={`farm-landscape landscape-${index % 3}`}>
             <div className="landscape-sun" />
             <div className="field-lines" />
-            <span className={`badge ${farm.status}`}>
-              {statusLabels[farm.status]}
-            </span>
+            {demo && (
+              <span className={`badge ${farm.status}`}>
+                {statusLabels[farm.status]}
+              </span>
+            )}
             <span className="landscape-label">
               <Icon name="leaf" size={16} /> VIRTUAL FARM
             </span>

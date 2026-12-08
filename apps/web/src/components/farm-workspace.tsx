@@ -5,9 +5,11 @@ import { Icon, type IconName } from "./icon";
 import { Modal } from "./modal";
 import { FarmForm } from "@/features/farm-setup/components/farm-form";
 import { FarmList } from "@/features/farm-setup/components/farm-list";
+import { loadFarms, persistFarm } from "@/features/farm-setup/api";
 import { ControlPanel } from "@/features/farm-control/components/control-panel";
 import { SensorChart } from "@/features/simulations/components/sensor-chart";
 import { HistoryView } from "@/features/history/components/history-view";
+import { LiveHistory } from "@/features/history/components/live-history";
 import { WorkerView } from "@/features/simulations/components/worker-view";
 import {
   initialFarms,
@@ -37,15 +39,20 @@ const descriptions: Record<View, string> = {
   workers: "Theo dõi các nút xử lý trong hệ thống phân tán.",
 };
 
-export function FarmWorkspace() {
-  const [view, setView] = useState<View>("overview");
-  const [farms, setFarms] = useState<Farm[]>(initialFarms);
+export function FarmWorkspace({ demo = true }: { demo?: boolean }) {
+  const [view, setView] = useState<View>(demo ? "overview" : "farms");
+  const [farms, setFarms] = useState<Farm[]>(demo ? initialFarms : []);
+  const [loadingFarms, setLoadingFarms] = useState(!demo);
+  const [farmError, setFarmError] = useState("");
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [initialWeather, setInitialWeather] = useState<Record<string, Weather>>(
     () =>
       Object.fromEntries(initialFarms.map((item) => [item.id, item.weather])),
   );
-  const [selectedId, setSelectedId] = useState(initialFarms[0].id);
-  const [activities, setActivities] = useState<Activity[]>(initialActivities);
+  const [selectedId, setSelectedId] = useState(demo ? initialFarms[0].id : "");
+  const [activities, setActivities] = useState<Activity[]>(
+    demo ? initialActivities : [],
+  );
   const [form, setForm] = useState<"new" | Farm | null>(null);
   const [toast, setToastState] = useState<{ message: string } | null>(null);
   const sidebar = useRef<HTMLElement>(null);
@@ -65,7 +72,7 @@ export function FarmWorkspace() {
     (item) => item.status === "running" || item.status === "paused",
   ).length;
   const farmActivities = activities.filter(
-    (activity) => activity.farmId === farm.id,
+    (activity) => activity.farmId === farm?.id,
   );
   const title = navigation.find((item) => item.id === view)!.label;
   const filteredFarms = farms.filter(
@@ -75,6 +82,24 @@ export function FarmWorkspace() {
         .includes(query.toLocaleLowerCase("vi")) &&
       (farmFilter === "all" || item.status === farmFilter),
   );
+
+  useEffect(() => {
+    if (demo) return;
+    const controller = new AbortController();
+    loadFarms(controller.signal).then(
+      (items) => {
+        if (controller.signal.aborted) return;
+        setFarms(items);
+        setLoadingFarms(false);
+      },
+      (error: Error) => {
+        if (controller.signal.aborted) return;
+        setFarmError(error.message);
+        setLoadingFarms(false);
+      },
+    );
+    return () => controller.abort();
+  }, [demo, loadAttempt]);
 
   useEffect(() => {
     if (!toast) return;
@@ -123,6 +148,7 @@ export function FarmWorkspace() {
     setMobileMenu(false);
   }
   function updateFarm(update: Partial<Farm>) {
+    if (!farm) return;
     setFarms((items) =>
       items.map((item) =>
         item.id === farm.id ? { ...item, ...update } : item,
@@ -130,6 +156,7 @@ export function FarmWorkspace() {
     );
   }
   function log(title: string, detail: string, kind: Activity["kind"]) {
+    if (!farm) return;
     setActivities((items) => [
       {
         id: crypto.randomUUID(),
@@ -147,6 +174,7 @@ export function FarmWorkspace() {
     ]);
   }
   function lifecycle(status: RunStatus) {
+    if (!farm) return;
     const worker =
       farm.worker ??
       (farms.filter((item) => item.worker === "worker_01").length <=
@@ -171,6 +199,7 @@ export function FarmWorkspace() {
     setToast(`${statusLabels[status]} · Trạng thái demo đã cập nhật`);
   }
   function reset() {
+    if (!farm) return;
     updateFarm({
       status: "ready",
       worker: null,
@@ -186,12 +215,14 @@ export function FarmWorkspace() {
     kind: "water" | "leaf" | "sun",
     weather?: Weather,
   ) {
-    if (farm.status !== "running") return;
+    if (farm?.status !== "running") return;
     if (weather) updateFarm({ weather });
     log(title, `${detail} · Demo`, kind);
     setToast(`Đã ghi thao tác demo: ${title.toLocaleLowerCase("vi")}.`);
   }
-  function saveFarm(next: Farm) {
+  async function saveFarm(next: Farm) {
+    if (!demo)
+      next = await persistFarm(next, form && form !== "new" ? form : undefined);
     setInitialWeather((items) => ({ ...items, [next.id]: next.weather }));
     setFarms((items) =>
       items.some((item) => item.id === next.id)
@@ -203,7 +234,7 @@ export function FarmWorkspace() {
     setView("farms");
     setQuery("");
     setFarmFilter("all");
-    setToast("Đã lưu nông trại trong phiên demo.");
+    setToast(demo ? "Đã lưu nông trại trong phiên demo." : "Đã lưu nông trại.");
   }
 
   return (
@@ -254,20 +285,24 @@ export function FarmWorkspace() {
           ))}
         </nav>
         <div className="sidebar-bottom">
-          <div className="lab-note">
-            <span className="lab-note-icon">
-              <Icon name="leaf" size={21} />
-            </span>
-            <h3>Không gian thử nghiệm</h3>
-            <p>Khám phá nông nghiệp qua từng phiên mô phỏng.</p>
-            <button onClick={() => setHelp(true)}>
-              Tìm hiểu bản demo
-              <Icon name="chevron" size={15} />
-            </button>
-          </div>
+          {demo && (
+            <div className="lab-note">
+              <span className="lab-note-icon">
+                <Icon name="leaf" size={21} />
+              </span>
+              <h3>Không gian thử nghiệm</h3>
+              <p>Khám phá nông nghiệp qua từng phiên mô phỏng.</p>
+              <button onClick={() => setHelp(true)}>
+                Tìm hiểu bản demo
+                <Icon name="chevron" size={15} />
+              </button>
+            </div>
+          )}
           <div className="sidebar-status">
             <span className="status-dot" />
-            <span>Chế độ giao diện demo</span>
+            <span>
+              {demo ? "Chế độ giao diện demo" : "Kết nối PostgreSQL qua API"}
+            </span>
             <span className="version">v0.1</span>
           </div>
           <div className="profile">
@@ -297,16 +332,20 @@ export function FarmWorkspace() {
             <strong>{title}</strong>
           </div>
           <div className="topbar-actions">
-            <span className="demo-pill">DEMO MODE</span>
+            <span className="demo-pill">
+              {demo ? "DEMO MODE" : "POSTGRESQL"}
+            </span>
             <span className="topbar-divider" />
-            <button
-              className="icon-button notification-button"
-              aria-label="Xem hoạt động gần đây"
-              onClick={() => setNotifications(true)}
-            >
-              <Icon name="bell" />
-              <i />
-            </button>
+            {demo && (
+              <button
+                className="icon-button notification-button"
+                aria-label="Xem hoạt động gần đây"
+                onClick={() => setNotifications(true)}
+              >
+                <Icon name="bell" />
+                <i />
+              </button>
+            )}
             <span className="avatar small">FL</span>
           </div>
         </header>
@@ -326,13 +365,82 @@ export function FarmWorkspace() {
               </h1>
               <p>{descriptions[view]}</p>
             </div>
-            <button className="button primary" onClick={() => setForm("new")}>
+            <button
+              className="button primary"
+              disabled={loadingFarms || !!farmError}
+              onClick={() => setForm("new")}
+            >
               <Icon name="plus" size={18} />
               Tạo nông trại
             </button>
           </div>
 
-          {view === "overview" && (
+          {!demo && loadingFarms && (
+            <p role="status" className="notice">
+              Đang tải nông trại…
+            </p>
+          )}
+          {!demo && farmError && (
+            <div className="notice warning" role="alert">
+              <span>{farmError}</span>
+              <button
+                className="button secondary"
+                onClick={() => {
+                  setFarmError("");
+                  setLoadingFarms(true);
+                  setLoadAttempt((value) => value + 1);
+                }}
+              >
+                Thử lại
+              </button>
+            </div>
+          )}
+
+          {!demo && view === "overview" && farm && (
+            <section className="panel history-panel">
+              <h2>{farm.name}</h2>
+              <p>
+                {farm.area} m² · {soilLabels[farm.soil]} ·{" "}
+                {weatherLabels[farm.weather]}
+              </p>
+              <p className="muted">
+                Độ ẩm ban đầu {farm.moisture}% · Tốc độ {farm.speed}× · Seed{" "}
+                {farm.seed}
+              </p>
+              <div className="table-toolbar">
+                <button
+                  className="button secondary"
+                  onClick={() => setForm(farm)}
+                >
+                  Sửa nông trại
+                </button>
+                <button
+                  className="button secondary"
+                  onClick={() => navigate("history")}
+                >
+                  Xem lịch sử
+                </button>
+              </div>
+            </section>
+          )}
+          {!demo &&
+            view === "overview" &&
+            !farm &&
+            !loadingFarms &&
+            !farmError && <p className="notice">Chưa có nông trại.</p>}
+          {!demo && view === "controls" && (
+            <p className="notice">
+              Điều khiển trực tiếp khả dụng sau khi tích hợp vòng đời phiên với
+              Worker.
+            </p>
+          )}
+          {!demo && view === "workers" && (
+            <p className="notice">
+              Giám sát Worker trực tiếp đang chờ dữ liệu heartbeat.
+            </p>
+          )}
+
+          {demo && view === "overview" && (
             <>
               <section className="welcome-banner">
                 <div>
@@ -396,7 +504,7 @@ export function FarmWorkspace() {
             </>
           )}
 
-          {(view === "overview" || view === "controls") && (
+          {demo && farm && (view === "overview" || view === "controls") && (
             <>
               <section className="farm-toolbar">
                 <div className="farm-select-wrap">
@@ -636,31 +744,33 @@ export function FarmWorkspace() {
             </>
           )}
 
-          {view === "farms" && (
+          {view === "farms" && !loadingFarms && !farmError && (
             <>
               <div className="table-toolbar farms-toolbar">
-                <div
-                  className="filter-tabs"
-                  role="group"
-                  aria-label="Lọc nông trại"
-                >
-                  {[
-                    { value: "all", text: "Tất cả" },
-                    { value: "running", text: "Đang chạy" },
-                    { value: "ready", text: "Sẵn sàng" },
-                    { value: "paused", text: "Tạm dừng" },
-                    { value: "stopped", text: "Đã dừng" },
-                  ].map((item) => (
-                    <button
-                      key={item.value}
-                      aria-pressed={farmFilter === item.value}
-                      className={farmFilter === item.value ? "active" : ""}
-                      onClick={() => setFarmFilter(item.value)}
-                    >
-                      {item.text}
-                    </button>
-                  ))}
-                </div>
+                {demo && (
+                  <div
+                    className="filter-tabs"
+                    role="group"
+                    aria-label="Lọc nông trại"
+                  >
+                    {[
+                      { value: "all", text: "Tất cả" },
+                      { value: "running", text: "Đang chạy" },
+                      { value: "ready", text: "Sẵn sàng" },
+                      { value: "paused", text: "Tạm dừng" },
+                      { value: "stopped", text: "Đã dừng" },
+                    ].map((item) => (
+                      <button
+                        key={item.value}
+                        aria-pressed={farmFilter === item.value}
+                        className={farmFilter === item.value ? "active" : ""}
+                        onClick={() => setFarmFilter(item.value)}
+                      >
+                        {item.text}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <label className="search-input">
                   <Icon name="search" size={18} />
                   <input
@@ -689,7 +799,8 @@ export function FarmWorkspace() {
               )}
               <FarmList
                 farms={filteredFarms}
-                selectedId={farm.id}
+                selectedId={farm?.id ?? ""}
+                demo={demo}
                 onSelect={(item) => {
                   setSelectedId(item.id);
                   navigate("overview");
@@ -699,8 +810,16 @@ export function FarmWorkspace() {
               />
             </>
           )}
-          {view === "history" && <HistoryView />}
-          {view === "workers" && <WorkerView farms={farms} />}
+          {view === "history" &&
+            (demo ? (
+              <HistoryView />
+            ) : (
+              !loadingFarms &&
+              !farmError && (
+                <LiveHistory farms={farms} selectedId={farm?.id ?? ""} />
+              )
+            ))}
+          {demo && view === "workers" && <WorkerView farms={farms} />}
           <footer className="page-footer">
             <span>
               <Icon name="leaf" size={14} />
@@ -724,12 +843,13 @@ export function FarmWorkspace() {
       )}
       {form && (
         <FarmForm
+          demo={demo}
           farm={form === "new" ? undefined : form}
           onClose={() => setForm(null)}
           onSave={saveFarm}
         />
       )}
-      {resetConfirm && (
+      {resetConfirm && farm && (
         <Modal
           title="Đặt lại phiên demo?"
           onClose={() => setResetConfirm(false)}
@@ -751,7 +871,7 @@ export function FarmWorkspace() {
           </div>
         </Modal>
       )}
-      {help && (
+      {demo && help && (
         <Modal
           title="Chào mừng đến với Farm Lab"
           onClose={() => setHelp(false)}
@@ -773,7 +893,7 @@ export function FarmWorkspace() {
           </div>
         </Modal>
       )}
-      {notifications && (
+      {demo && notifications && (
         <Modal
           title="Nhật ký hoạt động"
           onClose={() => setNotifications(false)}
