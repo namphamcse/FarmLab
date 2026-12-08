@@ -67,8 +67,14 @@ export interface SimulationCommandAccepted {
   stop_reason: StopReason | null;
 }
 
+export interface FarmRunSummary {
+  simulation_id: string;
+  status: ApiRunStatus;
+  created_at: string;
+}
+
 export interface SimulationListResult {
-  items: SimulationDetail[];
+  items: FarmRunSummary[];
   total: number;
   limit: number;
   offset: number;

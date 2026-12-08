@@ -9,7 +9,7 @@ import {
 } from "@/features/simulations/api";
 import { SimulationLivePanel } from "@/features/simulations/components/simulation-live-panel";
 import { WorkerView } from "@/features/simulations/components/worker-view";
-import type { SimulationDetail } from "@/features/simulations/types";
+import type { FarmRunSummary } from "@/features/simulations/types";
 
 export default function SimulationsConsolePage() {
   const [farmIdInput, setFarmIdInput] = useState("");
@@ -17,7 +17,7 @@ export default function SimulationsConsolePage() {
   const [activeSimulationId, setActiveSimulationId] = useState<string | null>(
     null,
   );
-  const [farmRuns, setFarmRuns] = useState<SimulationDetail[]>([]);
+  const [farmRuns, setFarmRuns] = useState<FarmRunSummary[]>([]);
   const [busy, setBusy] = useState(false);
   const [bannerError, setBannerError] = useState<string | null>(null);
 

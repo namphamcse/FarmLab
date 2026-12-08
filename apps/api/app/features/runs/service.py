@@ -46,6 +46,7 @@ from app.features.runs.schema import (
 from farmlab_shared.contracts import ContractValidationError, validate_contract
 from farmlab_shared.db import session_scope
 from farmlab_shared.db.models.command import SimulationCommand
+from farmlab_shared.db.models.farm import farm_to_config
 from farmlab_shared.db.models.runs import SensorReading, SimulationRun
 from farmlab_shared.db.repositories import DEFAULT_OFFLINE_THRESHOLD_SECONDS
 from farmlab_shared.messaging import (
@@ -282,7 +283,7 @@ class SimulationLifecycleService:
                     message=f"Farm {farm_id} does not exist.",
                 )
 
-            farm_config = farm.to_farm_config()
+            farm_config = farm_to_config(farm)
             try:
                 validate_contract("farm-config", farm_config)
             except ContractValidationError as exc:

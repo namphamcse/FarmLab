@@ -144,10 +144,28 @@ export async function listFarmSimulations(
     search.set("offset", String(options.offset));
   }
   const qs = search.toString();
-  return requestJson<SimulationListResult>(
+  const raw = await requestJson<{
+    items: Array<{
+      id?: string;
+      simulation_id?: string;
+      status: SimulationListResult["items"][number]["status"];
+      created_at: string;
+    }>;
+    total: number;
+    limit: number;
+    offset: number;
+  }>(
     `/api/farms/${encodeURIComponent(farmId)}/simulations${qs ? `?${qs}` : ""}`,
     { signal: options?.signal },
   );
+  return {
+    ...raw,
+    items: raw.items.map((item) => ({
+      simulation_id: item.simulation_id ?? item.id ?? "",
+      status: item.status,
+      created_at: item.created_at,
+    })),
+  };
 }
 
 export async function getSimulation(

@@ -1,7 +1,8 @@
 """Standardized API error envelope and FastAPI exception handlers (owner: F3).
 
-Contract format (shared/contracts/README.md):
-``{"error": {"code": str, "message": str, "details": Any}, "request_id": str}``
+Harmonized with F1's ``ContractRoute`` (``app/core/errors.py``) and F2's
+``ContractErrorRoute`` (``app/features/actions/router.py``) so all routes emit:
+``{"error": {"code": str, "message": str, "details": dict}, "request_id": str}``
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ from http import HTTPStatus
 from typing import Any
 
 from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -25,13 +27,13 @@ class ApiError(Exception):
         status_code: int,
         code: str,
         message: str,
-        details: Any = None,
+        details: dict[str, Any] | None = None,
     ) -> None:
         super().__init__(message)
         self.status_code = status_code
         self.code = code
         self.message = message
-        self.details = details
+        self.details: dict[str, Any] = details if details is not None else {}
 
 
 def resolve_request_id(request: Request) -> str:
@@ -51,30 +53,17 @@ def build_error_payload(
     *,
     code: str,
     message: str,
-    details: Any,
+    details: dict[str, Any] | None,
     request_id: str,
 ) -> dict[str, Any]:
     return {
         "error": {
             "code": code,
             "message": message,
-            "details": details,
+            "details": details if details is not None else {},
         },
         "request_id": request_id,
     }
-
-
-def _sanitize_validation_errors(errors: list[Any]) -> list[dict[str, Any]]:
-    sanitized: list[dict[str, Any]] = []
-    for item in errors:
-        if not isinstance(item, dict):
-            sanitized.append({"message": str(item)})
-            continue
-        entry = {k: v for k, v in item.items() if k != "ctx"}
-        if "ctx" in item and isinstance(item["ctx"], dict):
-            entry["ctx"] = {k: str(v) for k, v in item["ctx"].items()}
-        sanitized.append(entry)
-    return sanitized
 
 
 def _default_code_for_status(status_code: int) -> str:
@@ -120,8 +109,8 @@ async def validation_error_handler(
         status_code=422,
         content=build_error_payload(
             code="VALIDATION_ERROR",
-            message="Request input failed validation.",
-            details=_sanitize_validation_errors(list(exc.errors())),
+            message="Request validation failed",
+            details={"errors": jsonable_encoder(exc.errors())},
             request_id=request_id,
         ),
         headers={"X-Request-ID": request_id},
@@ -133,14 +122,18 @@ async def http_exception_handler(
     exc: StarletteHTTPException,
 ) -> JSONResponse:
     request_id = resolve_request_id(request)
-    if isinstance(exc.detail, dict) and "code" in exc.detail and "message" in exc.detail:
+    details: dict[str, Any] = {}
+    if isinstance(exc.detail, tuple) and len(exc.detail) == 2:
+        code, message = str(exc.detail[0]), str(exc.detail[1])
+    elif isinstance(exc.detail, dict) and "code" in exc.detail and "message" in exc.detail:
         code = str(exc.detail["code"])
         message = str(exc.detail["message"])
-        details = exc.detail.get("details")
+        raw_details = exc.detail.get("details")
+        if isinstance(raw_details, dict):
+            details = raw_details
     else:
         code = _default_code_for_status(exc.status_code)
         message = str(exc.detail) if exc.detail else code
-        details = None
 
     return JSONResponse(
         status_code=exc.status_code,

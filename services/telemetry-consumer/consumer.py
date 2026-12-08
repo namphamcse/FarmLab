@@ -30,10 +30,10 @@ from aio_pika.abc import (
 from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session, sessionmaker
 
-from config import ConsumerSettings
 from farmlab_shared.messaging import connect_with_retry, declare_all
 from handlers import PoisonMessageError, TransientConsumerError, process_message_sync
 from realtime_publisher import RealtimePublisher, RealtimePublishError
+from settings import ConsumerSettings
 from sweeper import WorkerOfflineSweeper
 
 logger = logging.getLogger(__name__)

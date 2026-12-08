@@ -7,7 +7,7 @@ from farmlab_shared.db.models.command import (
     LIFECYCLE_COMMAND_TYPES,
     SimulationCommand,
 )
-from farmlab_shared.db.models.farm import Farm
+from farmlab_shared.db.models.farm import Farm, farm_to_config
 from farmlab_shared.db.models.runs import (
     EVENT_TYPES,
     RUN_STATUSES,
@@ -32,4 +32,5 @@ __all__ = [
     "SimulationRun",
     "WorkerEvent",
     "WorkerNode",
+    "farm_to_config",
 ]

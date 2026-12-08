@@ -1,14 +1,7 @@
-"""SQLAlchemy declarative base for FarmLab shared models.
-
-# TODO(F1-integration): F1 owns shared/python/farmlab_shared/db/. When F1
-# introduces its own Base, merge or re-export it here so all feature models
-# share a single MetaData instance.
-"""
+"""Re-export F1's canonical SQLAlchemy DeclarativeBase so all models share one MetaData."""
 
 from __future__ import annotations
 
-from sqlalchemy.orm import DeclarativeBase
+from farmlab_shared.db import Base
 
-
-class Base(DeclarativeBase):
-    """Shared declarative base for all MVP tables."""
+__all__ = ["Base"]

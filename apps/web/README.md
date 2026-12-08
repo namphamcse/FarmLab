@@ -1,7 +1,9 @@
 # Virtual Farm Lab UI
 
 UI tiếng Việt dùng Next.js App Router, React, TypeScript, TailwindCSS và Recharts.
-Đây là bản demo frontend; backend và simulation engine chưa được nối.
+Mặc định UI nông trại và lịch sử dùng FastAPI. Chạy PostgreSQL, migration và API
+theo README gốc. Để chạy riêng bản demo, đặt `NEXT_PUBLIC_DEMO_MODE=true` trong
+môi trường hoặc `.env.local` tại `apps/web`.
 
 ## Chạy local
 
@@ -11,22 +13,24 @@ npm ci
 npm run dev
 ```
 
-Mở <http://localhost:3000>. Không cần khởi động PostgreSQL/RabbitMQ để xem UI.
+Mở <http://localhost:3000>. Chế độ demo chạy riêng với Next.js. Chế độ mặc định
+cần FastAPI và PostgreSQL đã chạy migration.
 
 ## Màn hình và tương tác
 
 - **Tổng quan:** thẻ thống kê, chọn farm, trạng thái phiên, sensor cards, biểu đồ
   3 loại cảm biến với khoảng mẫu 12/24 giờ, NPK, nhật ký và tưới nhanh.
-- **Nông trại:** tìm kiếm, lọc trạng thái, tạo/sửa cấu hình với validation đầu vào.
+- **Nông trại:** tìm kiếm, tạo và sửa cấu hình đã lưu vào PostgreSQL.
   Dừng phiên trước khi sửa farm đang chạy hoặc tạm dừng.
 - **Điều khiển:** Start/Pause/Resume/Stop/Reset, nhập lượng nước, lượng phân và
   tỷ lệ NPK, chọn thời tiết. Actions chỉ khả dụng khi trạng thái là đang chạy.
-- **Lịch sử:** tìm kiếm, lọc và xuất CSV các hàng mẫu đang hiển thị.
+- **Lịch sử:** chọn farm và phiên, lọc thời gian và phân trang số đo, lệnh đã lưu.
+  Chế độ demo có thêm tìm kiếm và xuất CSV dữ liệu mẫu.
 - **Workers:** hai Worker minh họa và danh sách farm đang gán trong UI.
 - Có menu mobile, trạng thái rỗng, thông báo thao tác, dialog dùng bàn phím,
   nhãn cho nút icon, focus indicator và hỗ trợ reduced motion.
 
-Toàn bộ dữ liệu trong `src/lib/demo-data.ts` là fixture. Chart/sensor/history và
+Trong chế độ demo, dữ liệu trong `src/lib/demo-data.ts` là fixture. Chart/sensor/history và
 trạng thái Online không phải telemetry thực. Không chạy thuật toán mô phỏng hoặc
 thay đổi sensor khi nhấn tưới/bón. Thao tác chỉ được ghi vào nhật ký demo.
 Dữ liệu local nằm trong React state, được đặt lại khi reload; không có DB hoặc
@@ -36,15 +40,13 @@ localStorage. Form chỉ có validation UI, không thay thế validation phía A
 
 | Owner | UI đã có | Công việc tiếp theo |
 |---|---|---|
-| F1 | `features/farm-setup/`, `features/history/`, `lib/api-client.ts` | Farm và History API/UI cơ bản |
-| F2 | `features/farm-control/components/control-panel.tsx` | Publish actions qua API; trạng thái queued/applied/failed từ backend |
+| F1 | `features/farm-setup/`, `features/history/`, `lib/api-client.ts` | Farm và History đã nối API |
+| F2 | `features/farm-control/components/control-panel.tsx` | Nối ID phiên thật để bật API điều khiển trong workspace |
 | F3 | `features/simulations/` | Lifecycle, live dashboard, heartbeat và WebSocket |
 
 `components/farm-workspace.tsx` ghép các màn hình và quản lý state demo.
 `lib/demo-data.ts` chứa types riêng cho UI, **không phải HTTP/message contract**.
-`features/*/api.ts`, `lib/api-client.ts` và `lib/websocket.ts` vẫn là placeholder.
-Khi nối backend, thay handler demo bằng client/service tương ứng và map schema
-từ `shared/contracts`; không đưa logic vật lý mô phỏng vào component React.
+`lib/websocket.ts` là điểm nối của phần realtime F3.
 
 Navigation hiện chuyển view trong cùng route `/`; chưa có deep link từng màn hình.
 Các member có thể tách route theo feature khi thống nhất URL.
@@ -56,14 +58,11 @@ thuộc ảnh hoặc font từ dịch vụ bên ngoài.
 ```powershell
 npm run typecheck
 npm run build
-npm run format
+npm test
 ```
 
-Đã chạy TypeScript, production build và HTTP smoke check. Chưa có automated
-interaction test; kiểm tra trực quan qua công cụ trình duyệt chưa hoàn tất vì
-preview host không khả dụng và quyền điều khiển trình duyệt bị timeout.
-
-Checklist bàn giao để kiểm tra trên browser:
+Kiểm thử UI bao gồm tạo farm qua HTTP và tải lại danh sách từ API.
+Checklist sau đây dành cho chế độ demo:
 
 1. Tạo farm mới, lọc/tìm farm, mở dashboard và Start.
 2. Tưới/bón/đổi thời tiết: nhật ký cập nhật; sensor mẫu giữ nguyên.

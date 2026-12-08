@@ -6,6 +6,7 @@ router in Step 9. History queries belong to F1 (``features/history``).
 
 from __future__ import annotations
 
+import os
 import uuid
 from typing import Annotated
 
@@ -19,7 +20,6 @@ from app.features.runs.schema import (
     ResetSimulationRequest,
     SimulationCommandAcceptedResponse,
     SimulationDetailResponse,
-    SimulationListResponse,
     StartSimulationRequest,
     WorkerListResponse,
 )
@@ -34,7 +34,7 @@ def get_command_publisher(request: Request) -> CommandPublisher:
 
     publisher = getattr(request.app.state, "command_publisher", None)
     if publisher is None:
-        publisher = CommandPublisher(get_settings().amqp_url)
+        publisher = CommandPublisher(os.getenv("AMQP_URL", get_settings().amqp_url))
         request.app.state.command_publisher = publisher
     return publisher
 
@@ -72,21 +72,6 @@ async def create_farm_simulation(
         farm_id=farm_id,
         req=body or StartSimulationRequest(),
     )
-
-
-@router.get(
-    "/api/farms/{farm_id}/simulations",
-    response_model=SimulationListResponse,
-)
-async def list_farm_simulations(
-    farm_id: uuid.UUID,
-    service: Annotated[SimulationLifecycleService, Depends(get_lifecycle_service)],
-    limit: Annotated[int, Query(ge=1, le=1000)] = 100,
-    offset: Annotated[int, Query(ge=0)] = 0,
-) -> SimulationListResponse:
-    """List simulation runs belonging to ``farm_id`` (newest first)."""
-
-    return await service.list_farm_simulations(farm_id=farm_id, limit=limit, offset=offset)
 
 
 @router.post(

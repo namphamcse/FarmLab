@@ -1,45 +1,28 @@
-"""SQLAlchemy Base, engine, session lifecycle and request dependencies.
+"""Request-level access to the shared database factory."""
 
-# TODO(F1-integration): Delegates to farmlab_shared.db. When F1 provides its
-# canonical session/Base setup, align imports here.
-"""
+import os
+from collections.abc import Iterator
 
-from __future__ import annotations
-
-from collections.abc import Generator
-from functools import lru_cache
-
-from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.core.config import get_settings
-from farmlab_shared.db import Base, create_db_engine, create_session_factory, session_scope
+from farmlab_shared.db import Base, session_factory, session_scope
+
+DEFAULT_DATABASE_URL = "postgresql+psycopg://farmlab:farmlab_dev@localhost:5432/farmlab"
 
 __all__ = [
     "Base",
+    "DEFAULT_DATABASE_URL",
     "get_db",
-    "get_engine",
     "get_session_factory",
     "session_scope",
 ]
 
 
-@lru_cache(maxsize=1)
-def get_engine() -> Engine:
-    """Return the cached sync SQLAlchemy engine for the API process."""
-
-    return create_db_engine(get_settings().database_url)
-
-
-@lru_cache(maxsize=1)
 def get_session_factory() -> sessionmaker[Session]:
-    """Return the cached sessionmaker for the API process."""
-
-    return create_session_factory(get_engine())
+    return session_factory(os.getenv("DATABASE_URL", DEFAULT_DATABASE_URL))
 
 
-def get_db() -> Generator[Session, None, None]:
-    """FastAPI dependency yielding a scoped SQLAlchemy Session."""
-
-    with session_scope(get_session_factory()) as session:
+def get_db() -> Iterator[Session]:
+    factory = get_session_factory()
+    with factory() as session:
         yield session

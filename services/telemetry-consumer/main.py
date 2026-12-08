@@ -7,9 +7,9 @@ import logging
 import signal
 from typing import Any
 
-from config import ConsumerSettings
 from consumer import TelemetryConsumerRunner
 from farmlab_shared.db import create_db_engine, create_session_factory
+from settings import ConsumerSettings
 from sweeper import WorkerOfflineSweeper
 
 logging.basicConfig(

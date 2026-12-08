@@ -1,4 +1,4 @@
-"""Virtual Farm Lab FastAPI application entrypoint."""
+"""Virtual Farm Lab HTTP application."""
 
 from __future__ import annotations
 
@@ -27,9 +27,10 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     """Manage shared CommandPublisher and RealtimeListener without blocking liveness."""
 
     settings = get_settings()
-    publisher = CommandPublisher(settings.amqp_url)
+    amqp_url = os.getenv("AMQP_URL", settings.amqp_url)
+    publisher = CommandPublisher(amqp_url)
     realtime_hub = RealtimeHub()
-    realtime_listener = RealtimeListener(amqp_url=settings.amqp_url, hub=realtime_hub)
+    realtime_listener = RealtimeListener(amqp_url=amqp_url, hub=realtime_hub)
 
     application.state.command_publisher = publisher
     application.state.realtime_hub = realtime_hub
@@ -63,7 +64,6 @@ cors_origins = [
 app = FastAPI(
     title="Virtual Farm Lab",
     version="0.1.0",
-    description="Virtual Farm Lab distributed simulation API",
     lifespan=lifespan,
 )
 app.add_middleware(

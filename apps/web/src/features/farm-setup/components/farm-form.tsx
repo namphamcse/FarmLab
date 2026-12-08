@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { Modal } from "@/components/modal";
 import {
   type Farm,
@@ -14,43 +14,72 @@ export function FarmForm({
   farm,
   onClose,
   onSave,
+  demo = true,
 }: {
   farm?: Farm;
   onClose: () => void;
-  onSave: (farm: Farm) => void;
+  onSave: (farm: Farm) => void | Promise<void>;
+  demo?: boolean;
 }) {
   const [error, setError] = useState("");
-  function submit(event: FormEvent<HTMLFormElement>) {
+  const saving = useRef(false);
+  const [pending, setPending] = useState(false);
+  const preserveLargeSeed = !demo && !!farm && !Number.isSafeInteger(farm.seed);
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (saving.current) return;
     const data = new FormData(event.currentTarget);
     const name = String(data.get("name")).trim();
     if (!name) {
       setError("Vui lòng nhập tên nông trại.");
       return;
     }
-    const seed = Number(data.get("seed"));
-    if (!Number.isSafeInteger(seed) || seed < 0) {
+    const area = Number(data.get("area"));
+    if (!Number.isFinite(area) || area <= 0) {
+      setError("Diện tích phải lớn hơn 0.");
+      return;
+    }
+    const rawSeed = String(data.get("seed"));
+    const keepSeed = preserveLargeSeed && rawSeed === "";
+    const seed = keepSeed ? farm.seed : Number(rawSeed);
+    if (!keepSeed && (!Number.isSafeInteger(seed) || seed < 0)) {
       setError("Random seed phải là số nguyên không âm hợp lệ.");
       return;
     }
-    onSave({
-      id: farm?.id ?? `farm-${crypto.randomUUID()}`,
-      name,
-      location: String(data.get("location")).trim() || "Nông trại mới",
-      area: Number(data.get("area")),
-      soil: data.get("soil") as Soil,
-      moisture: Number(data.get("moisture")),
-      weather: data.get("weather") as Weather,
-      speed: Number(data.get("speed")),
-      seed,
-      status: farm?.status ?? "ready",
-      worker: farm?.worker ?? null,
-    });
+    saving.current = true;
+    setPending(true);
+    setError("");
+    try {
+      await onSave({
+        id: farm?.id ?? (demo ? `farm-${crypto.randomUUID()}` : ""),
+        name,
+        location: String(data.get("location")).trim() || "Nông trại mới",
+        area,
+        soil: data.get("soil") as Soil,
+        moisture: Number(data.get("moisture")),
+        weather: data.get("weather") as Weather,
+        speed: Number(data.get("speed")),
+        seed,
+        status: farm?.status ?? "ready",
+        worker: farm?.worker ?? null,
+      });
+    } catch (failure) {
+      setError(
+        failure instanceof Error
+          ? failure.message
+          : "Không lưu được nông trại.",
+      );
+    } finally {
+      saving.current = false;
+      setPending(false);
+    }
   }
   return (
     <Modal
       title={farm ? "Chỉnh sửa nông trại" : "Tạo nông trại mới"}
-      onClose={onClose}
+      onClose={() => {
+        if (!saving.current) onClose();
+      }}
     >
       <p className="muted modal-intro">
         Thiết lập môi trường ban đầu cho phiên mô phỏng của bạn.
@@ -62,29 +91,31 @@ export function FarmForm({
             name="name"
             placeholder="Ví dụ: Vườn ban mai"
             defaultValue={farm?.name}
-            maxLength={60}
+            maxLength={demo ? 60 : undefined}
             required
             autoFocus
           />
         </label>
-        <label>
-          Mô tả khu vực
-          <input
-            name="location"
-            placeholder="Ví dụ: Khu A · Rau màu"
-            defaultValue={farm?.location}
-            maxLength={80}
-          />
-        </label>
+        {demo && (
+          <label>
+            Mô tả khu vực
+            <input
+              name="location"
+              placeholder="Ví dụ: Khu A · Rau màu"
+              defaultValue={farm?.location}
+              maxLength={80}
+            />
+          </label>
+        )}
         <div className="form-grid">
           <label>
             Diện tích (m²)
             <input
               name="area"
               type="number"
-              min="1"
-              max="1000000"
-              step="0.1"
+              min={demo ? 1 : 0}
+              max={demo ? 1000000 : undefined}
+              step={demo ? "0.1" : "any"}
               defaultValue={farm?.area ?? 100}
               required
             />
@@ -108,7 +139,7 @@ export function FarmForm({
               type="number"
               min="0"
               max="100"
-              step="0.1"
+              step={demo ? "0.1" : "any"}
               defaultValue={farm?.moisture ?? 30}
               required
             />
@@ -139,10 +170,13 @@ export function FarmForm({
               name="seed"
               type="number"
               min="0"
-              max="2147483647"
+              max={demo ? 2147483647 : Number.MAX_SAFE_INTEGER}
               step="1"
-              defaultValue={farm?.seed ?? 42}
-              required
+              defaultValue={preserveLargeSeed ? "" : (farm?.seed ?? 42)}
+              placeholder={
+                preserveLargeSeed ? "Để trống để giữ seed hiện tại" : undefined
+              }
+              required={!preserveLargeSeed}
             />
           </label>
         </div>
@@ -151,15 +185,22 @@ export function FarmForm({
             {error}
           </p>
         )}
-        <p className="form-note">
-          Bản demo: thay đổi chỉ được giữ trong phiên trình duyệt hiện tại.
-        </p>
+        {demo && (
+          <p className="form-note">
+            Bản demo: thay đổi chỉ được giữ trong phiên trình duyệt hiện tại.
+          </p>
+        )}
         <div className="modal-actions">
-          <button type="button" className="button secondary" onClick={onClose}>
+          <button
+            type="button"
+            className="button secondary"
+            onClick={onClose}
+            disabled={pending}
+          >
             Hủy
           </button>
-          <button className="button primary" type="submit">
-            {farm ? "Lưu thay đổi" : "Tạo nông trại"}
+          <button className="button primary" type="submit" disabled={pending}>
+            {pending ? "Đang lưu…" : farm ? "Lưu thay đổi" : "Tạo nông trại"}
           </button>
         </div>
       </form>
