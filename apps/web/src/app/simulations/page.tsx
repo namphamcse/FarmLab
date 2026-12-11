@@ -71,7 +71,7 @@ export default function SimulationsConsolePage() {
   }
 
   function handleConnectExisting() {
-    const trimmed = simulationIdInput.trim();
+    const trimmed = simulationIdInput.trim().toLowerCase();
     if (!trimmed) {
       setBannerError("Vui lòng nhập UUID simulation_id để kết nối.");
       return;

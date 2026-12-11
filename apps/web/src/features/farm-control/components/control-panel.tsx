@@ -31,18 +31,20 @@ export function ControlPanel({
   farm,
   onAction,
   simulationId,
+  disabled = false,
   transport,
   pollIntervalMs,
   onCommandUpdated,
 }: {
-  farm: Farm;
-  onAction: (
+  farm: Pick<Farm, "status" | "weather">;
+  onAction?: (
     title: string,
     detail: string,
     kind: "water" | "leaf" | "sun",
     weather?: Weather,
   ) => void;
   simulationId?: string;
+  disabled?: boolean;
   transport?: ActionTransport;
   pollIntervalMs?: number;
   onCommandUpdated?: (command: ActionCommandRecord) => void;
@@ -69,7 +71,11 @@ export function ControlPanel({
     onCommandUpdated,
   });
 
-  const enabled = farm.status === "running" && !submitting;
+  const enabled = farm.status === "running" && !disabled && !submitting;
+  const appliedWeather = commands.find(
+    (command) => command.type === "CHANGE_WEATHER" && command.status === "applied",
+  )?.payload.weather;
+  const weather = (appliedWeather as Weather | undefined) ?? farm.weather;
 
   async function submitBackendAction(
     request: CreateActionRequest,
@@ -79,12 +85,12 @@ export function ControlPanel({
     weather?: Weather,
   ) {
     if (!isConnected) {
-      onAction(fallbackTitle, fallbackDetail, kind, weather);
+      onAction?.(fallbackTitle, fallbackDetail, kind, weather);
       return;
     }
     const result = await dispatchCommand(request);
     if (result && result.status === "applied") {
-      onAction(fallbackTitle, fallbackDetail, kind, weather);
+      onAction?.(fallbackTitle, fallbackDetail, kind, weather);
     }
   }
 
@@ -334,7 +340,7 @@ export function ControlPanel({
               Khám phá nông trại trong những điều kiện khác nhau.
             </p>
           </div>
-          <span className="tag">{weatherLabels[farm.weather]}</span>
+          <span className="tag">{weatherLabels[weather]}</span>
         </div>
         <div className="weather-options">
           {(
@@ -371,16 +377,18 @@ export function ControlPanel({
             }[]
           ).map((option) => (
             <button
+              type="button"
               key={option.key}
               disabled={!enabled}
-              aria-pressed={farm.weather === option.key}
-              className={`weather-option ${farm.weather === option.key ? "selected" : ""}`}
+              aria-label={option.text}
+              aria-pressed={weather === option.key}
+              className={`weather-option ${weather === option.key ? "selected" : ""}`}
               onClick={() => weatherSelect(option)}
             >
               <Icon name={option.icon} size={28} />
               <strong>{option.text}</strong>
               <span>{option.detail}</span>
-              {farm.weather === option.key && (
+              {weather === option.key && (
                 <Icon name="check" size={16} className="weather-check" />
               )}
             </button>
@@ -430,7 +438,7 @@ export function ControlPanel({
                     <button
                       type="button"
                       className="button secondary small-button"
-                      disabled={submitting}
+                      disabled={!enabled}
                       onClick={() => void retryCommand(command)}
                     >
                       Thử lại

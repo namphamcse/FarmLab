@@ -1,6 +1,8 @@
 "use client";
 
 import { Icon, type IconName } from "@/components/icon";
+import { ControlPanel } from "@/features/farm-control/components/control-panel";
+import type { RunStatus } from "@/lib/demo-data";
 import type { WsConnectionState } from "@/lib/websocket";
 import { useSimulation } from "../hooks/use-simulation";
 import type { ApiRunStatus, SimulationDetail } from "../types";
@@ -395,6 +397,17 @@ export function SimulationLivePanel({
           ))}
         </div>
       </section>
+      {simulation?.simulation_id === simulationId && (
+        <ControlPanel
+          key={simulationId}
+          farm={{
+            status: simulation.status.toLowerCase() as RunStatus,
+            weather: simulation.farm_config.weather,
+          }}
+          simulationId={simulationId}
+          disabled={hasPending || actionBusy}
+        />
+      )}
     </div>
   );
 }

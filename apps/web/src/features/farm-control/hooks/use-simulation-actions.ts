@@ -46,15 +46,18 @@ export function useSimulationActions({
     if (!simulationId) return;
     const startEpoch = epochRef.current;
     try {
-      const result = await transport.listActions(simulationId, {
-        limit: 50,
-        offset: 0,
-      });
-      if (startEpoch !== epochRef.current) {
-        return;
+      const records: ActionCommandRecord[] = [];
+      while (true) {
+        const result = await transport.listActions(simulationId, {
+          limit: 100,
+          offset: records.length,
+        });
+        if (startEpoch !== epochRef.current) return;
+        records.push(...result.items);
+        if (!result.items.length || records.length >= result.total) break;
       }
       // API returns ascending created_at; display newest first in the control panel.
-      const ordered = [...result.items].reverse();
+      const ordered = [...records].reverse();
       setCommands((prev) => {
         const remoteIds = new Set(ordered.map((item) => item.command_id));
         const localUnsynced = prev.filter(
@@ -65,7 +68,7 @@ export function useSimulationActions({
         );
         return [...localUnsynced, ...ordered];
       });
-      for (const record of result.items) {
+      for (const record of records) {
         const prevStatus = prevStatusesRef.current.get(record.command_id);
         if (prevStatus !== record.status) {
           prevStatusesRef.current.set(record.command_id, record.status);

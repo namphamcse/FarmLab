@@ -229,6 +229,13 @@ class SimulationSession:
                 self._ticker_task.cancel()
             if self._status == "STOPPED" and self._on_stopped is not None:
                 self._on_stopped(self.simulation_id)
+            # A delivery can arrive while STOP is waiting for its publish confirm.
+            # Release its waiter so the transport can acknowledge the stale delivery.
+            while not self._inbox.empty():
+                queued = self._inbox.get_nowait()
+                if isinstance(queued, (_CommandItem, _TickItem)):
+                    if queued.done is not None and not queued.done.done():
+                        queued.done.set_result(None)
 
     def _next_sequence(self) -> int:
         self._sequence += 1

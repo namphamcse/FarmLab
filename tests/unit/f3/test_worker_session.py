@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from typing import Any
 
@@ -104,6 +105,52 @@ async def test_session_command_dedup_sequence_and_lifecycle() -> None:
     assert sink.events[2]["sequence"] == 4
     assert sink.events[2]["payload"]["status"] == "STOPPED"
     assert manager.active_simulation_ids() == []
+
+    # A replay delivered after the actor has been removed must not start a new one.
+    await manager.handle_command(start_cmd)
+    assert manager.get_session(sim_id) is None
+    assert len(sink.events) == 3
+
+
+@pytest.mark.asyncio
+async def test_start_replay_queued_during_stop_is_released() -> None:
+    stopping = asyncio.Event()
+    confirm_stop = asyncio.Event()
+
+    class DelayedStopSink(_RecordingSink):
+        async def publish_domain_event(self, payload: dict[str, Any]) -> None:
+            if payload["payload"].get("status") == "STOPPED":
+                stopping.set()
+                await confirm_stop.wait()
+            await super().publish_domain_event(payload)
+
+    sink = DelayedStopSink()
+    manager = SimulationManager(worker_id="worker_01", sink=sink, auto_tick=False)
+    sim_id = str(uuid.uuid4())
+    timestamp = "2026-10-24T12:00:00Z"
+    start = {
+        "command_id": str(uuid.uuid4()),
+        "simulation_id": sim_id,
+        "type": "SIMULATION_START",
+        "created_at": timestamp,
+        "payload": {
+            "farm_id": str(uuid.uuid4()),
+            "farm_config": _sample_farm_config(),
+            "simulated_time": timestamp,
+        },
+    }
+    await manager.handle_command(start)
+    stop = asyncio.create_task(manager.handle_command({
+        **start, "command_id": str(uuid.uuid4()), "type": "SIMULATION_STOP", "payload": {},
+    }))
+    await asyncio.wait_for(stopping.wait(), timeout=1)
+    replay = asyncio.create_task(manager.handle_command(start))
+    await asyncio.sleep(0)
+    assert not replay.done()
+    confirm_stop.set()
+    await asyncio.wait_for(asyncio.gather(stop, replay), timeout=1)
+    assert manager.get_session(sim_id) is None
+    assert [event["payload"]["status"] for event in sink.events] == ["RUNNING", "STOPPED"]
 
 
 @pytest.mark.asyncio

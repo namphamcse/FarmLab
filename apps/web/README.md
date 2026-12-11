@@ -1,8 +1,8 @@
 # Virtual Farm Lab UI
 
 UI tiếng Việt dùng Next.js App Router, React, TypeScript, TailwindCSS và Recharts.
-Mặc định UI nông trại và lịch sử dùng FastAPI. Chạy PostgreSQL, migration và API
-theo README gốc. Để chạy riêng bản demo, đặt `NEXT_PUBLIC_DEMO_MODE=true` trong
+Mặc định UI nông trại, phiên, điều khiển và lịch sử dùng FastAPI. Khởi động stack
+Docker và chạy migration theo README gốc. Để chạy riêng bản demo, đặt `NEXT_PUBLIC_DEMO_MODE=true` trong
 môi trường hoặc `.env.local` tại `apps/web`.
 
 ## Chạy local
@@ -14,7 +14,7 @@ npm run dev
 ```
 
 Mở <http://localhost:3000>. Chế độ demo chạy riêng với Next.js. Chế độ mặc định
-cần FastAPI và PostgreSQL đã chạy migration.
+cần FastAPI, RabbitMQ, PostgreSQL đã chạy migration, Worker và Consumer.
 
 ## Màn hình và tương tác
 
@@ -22,11 +22,12 @@ cần FastAPI và PostgreSQL đã chạy migration.
   3 loại cảm biến với khoảng mẫu 12/24 giờ, NPK, nhật ký và tưới nhanh.
 - **Nông trại:** tìm kiếm, tạo và sửa cấu hình đã lưu vào PostgreSQL.
   Dừng phiên trước khi sửa farm đang chạy hoặc tạm dừng.
-- **Điều khiển:** Start/Pause/Resume/Stop/Reset, nhập lượng nước, lượng phân và
-  tỷ lệ NPK, chọn thời tiết. Actions chỉ khả dụng khi trạng thái là đang chạy.
+- **Điều khiển:** chọn nông trại, tạo hoặc mở một phiên, theo dõi số đo trực tiếp
+  và điều khiển vòng đời phiên. Khi phiên đang chạy, có thể tưới, bón phân hoặc
+  đổi thời tiết và xem kết quả lệnh từ Worker.
 - **Lịch sử:** chọn farm và phiên, lọc thời gian và phân trang số đo, lệnh đã lưu.
   Chế độ demo có thêm tìm kiếm và xuất CSV dữ liệu mẫu.
-- **Workers:** hai Worker minh họa và danh sách farm đang gán trong UI.
+- **Workers:** trạng thái heartbeat và các phiên đang được gán cho từng Worker.
 - Có menu mobile, trạng thái rỗng, thông báo thao tác, dialog dùng bàn phím,
   nhãn cho nút icon, focus indicator và hỗ trợ reduced motion.
 
@@ -36,20 +37,20 @@ thay đổi sensor khi nhấn tưới/bón. Thao tác chỉ được ghi vào nh
 Dữ liệu local nằm trong React state, được đặt lại khi reload; không có DB hoặc
 localStorage. Form chỉ có validation UI, không thay thế validation phía API.
 
-## Điểm bàn giao theo feature
+## Mã nguồn theo feature
 
-| Owner | UI đã có | Công việc tiếp theo |
+| Owner | Vị trí | Chức năng |
 |---|---|---|
 | F1 | `features/farm-setup/`, `features/history/`, `lib/api-client.ts` | Farm và History đã nối API |
-| F2 | `features/farm-control/components/control-panel.tsx` | Nối ID phiên thật để bật API điều khiển trong workspace |
+| F2 | `features/farm-control/components/control-panel.tsx` | Gửi lệnh cho phiên đã chọn và xem kết quả |
 | F3 | `features/simulations/` | Lifecycle, live dashboard, heartbeat và WebSocket |
 
 `components/farm-workspace.tsx` ghép các màn hình và quản lý state demo.
 `lib/demo-data.ts` chứa types riêng cho UI, **không phải HTTP/message contract**.
 `lib/websocket.ts` là điểm nối của phần realtime F3.
 
-Navigation hiện chuyển view trong cùng route `/`; chưa có deep link từng màn hình.
-Các member có thể tách route theo feature khi thống nhất URL.
+Workspace chuyển giữa các màn hình trong route `/`. Route `/simulations` cho
+phép mở trực tiếp một phiên hoặc tìm theo UUID của nông trại.
 Giao diện dùng stylesheet chung `src/app/globals.css` và SVG nội bộ, không phụ
 thuộc ảnh hoặc font từ dịch vụ bên ngoài.
 

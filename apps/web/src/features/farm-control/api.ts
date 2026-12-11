@@ -77,7 +77,7 @@ export function createActionApiClient(options?: {
   fetchImpl?: typeof fetch;
 }): ActionTransport {
   const baseUrl = buildBaseUrl(options?.baseUrl);
-  const fetchFn = options?.fetchImpl ?? fetch;
+  const fetchFn: typeof fetch = options?.fetchImpl ?? ((...args) => fetch(...args));
 
   return {
     async submitAction(

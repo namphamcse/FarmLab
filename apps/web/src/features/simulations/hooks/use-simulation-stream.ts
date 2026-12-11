@@ -58,13 +58,13 @@ function isRealtimeEnvelope(value: unknown): value is RealtimeEnvelope {
 export interface UseSimulationStreamParams {
   simulationId: string | null;
   onEvent: (envelope: RealtimeEnvelope) => void;
-  onReconnected?: () => void;
+  onConnected?: (event: { isReconnect: boolean }) => void;
 }
 
 export function useSimulationStream({
   simulationId,
   onEvent,
-  onReconnected,
+  onConnected,
 }: UseSimulationStreamParams): {
   connectionState: WsConnectionState;
   wsError: string | null;
@@ -74,12 +74,12 @@ export function useSimulationStream({
   const [wsError, setWsError] = useState<string | null>(null);
 
   const onEventRef = useRef(onEvent);
-  const onReconnectedRef = useRef(onReconnected);
+  const onConnectedRef = useRef(onConnected);
   const dedupRef = useRef(new EventIdLruSet(512));
 
   useEffect(() => {
     onEventRef.current = onEvent;
-    onReconnectedRef.current = onReconnected;
+    onConnectedRef.current = onConnected;
   });
 
   useEffect(() => {
@@ -100,11 +100,7 @@ export function useSimulationStream({
           setWsError(null);
         }
       },
-      onOpen: ({ isReconnect }) => {
-        if (isReconnect) {
-          onReconnectedRef.current?.();
-        }
-      },
+      onOpen: (event) => onConnectedRef.current?.(event),
       onMessage: (raw) => {
         if (!isRealtimeEnvelope(raw)) {
           return;

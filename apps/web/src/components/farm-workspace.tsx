@@ -11,6 +11,7 @@ import { SensorChart } from "@/features/simulations/components/sensor-chart";
 import { HistoryView } from "@/features/history/components/history-view";
 import { LiveHistory } from "@/features/history/components/live-history";
 import { WorkerView } from "@/features/simulations/components/worker-view";
+import { FarmSimulationControls } from "@/features/simulations/components/farm-simulation-controls";
 import {
   initialFarms,
   initialActivities,
@@ -50,6 +51,10 @@ export function FarmWorkspace({ demo = true }: { demo?: boolean }) {
       Object.fromEntries(initialFarms.map((item) => [item.id, item.weather])),
   );
   const [selectedId, setSelectedId] = useState(demo ? initialFarms[0].id : "");
+  const [workerRun, setWorkerRun] = useState<{
+    simulationId: string;
+    farmId: string;
+  }>();
   const [activities, setActivities] = useState<Activity[]>(
     demo ? initialActivities : [],
   );
@@ -409,6 +414,12 @@ export function FarmWorkspace({ demo = true }: { demo?: boolean }) {
               </p>
               <div className="table-toolbar">
                 <button
+                  className="button primary"
+                  onClick={() => navigate("controls")}
+                >
+                  Điều khiển mô phỏng
+                </button>
+                <button
                   className="button secondary"
                   onClick={() => setForm(farm)}
                 >
@@ -428,16 +439,47 @@ export function FarmWorkspace({ demo = true }: { demo?: boolean }) {
             !farm &&
             !loadingFarms &&
             !farmError && <p className="notice">Chưa có nông trại.</p>}
-          {!demo && view === "controls" && (
-            <p className="notice">
-              Điều khiển trực tiếp khả dụng sau khi tích hợp vòng đời phiên với
-              Worker.
-            </p>
-          )}
+          {!demo && view === "controls" &&
+            (farm ? (
+              <>
+                <section className="panel control-card">
+                  <label>
+                    Chọn nông trại
+                    <select
+                      value={farm.id}
+                      onChange={(event) => {
+                        setSelectedId(event.target.value);
+                        setWorkerRun(undefined);
+                      }}
+                    >
+                      {farms.map((item) => (
+                        <option key={item.id} value={item.id}>{item.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                </section>
+                <FarmSimulationControls
+                  key={farm.id}
+                  farmId={farm.id}
+                  initialSimulationId={
+                    workerRun?.farmId === farm.id ? workerRun.simulationId : undefined
+                  }
+                />
+              </>
+            ) : (
+              <p className="notice">
+                {farmError || (loadingFarms ? "Đang tải nông trại…" : "Tạo một nông trại để bắt đầu mô phỏng.")}
+              </p>
+            ))}
           {!demo && view === "workers" && (
-            <p className="notice">
-              Giám sát Worker trực tiếp đang chờ dữ liệu heartbeat.
-            </p>
+            <WorkerView
+              farms={[]}
+              onSelectSimulation={(simulationId, farmId) => {
+                setSelectedId(farmId);
+                setWorkerRun({ simulationId, farmId });
+                navigate("controls");
+              }}
+            />
           )}
 
           {demo && view === "overview" && (
@@ -819,7 +861,7 @@ export function FarmWorkspace({ demo = true }: { demo?: boolean }) {
                 <LiveHistory farms={farms} selectedId={farm?.id ?? ""} />
               )
             ))}
-          {demo && view === "workers" && <WorkerView farms={farms} />}
+          {demo && view === "workers" && <WorkerView farms={farms} demo />}
           <footer className="page-footer">
             <span>
               <Icon name="leaf" size={14} />

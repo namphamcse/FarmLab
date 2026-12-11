@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { WsConnectionState } from "@/lib/websocket";
 import {
   SimulationApiError,
@@ -55,180 +55,269 @@ export function useSimulation(
   const [error, setError] = useState<string | null>(null);
   const [retryableCommand, setRetryableCommand] =
     useState<RetryableCommandState | null>(null);
+  const activeId = useRef(simulationId);
+  const selectionRevision = useRef(0);
+  const lifecycleRevision = useRef(0);
+  const snapshotRequest = useRef(0);
+  const visibleSnapshotRequest = useRef(0);
+  const hasSnapshot = useRef(false);
 
   const fetchSnapshot = useCallback(
-    async (signal?: AbortSignal) => {
-      if (!simulationId) {
-        setSimulation(null);
-        setError(null);
-        return;
+    async (signal?: AbortSignal, quiet = false) => {
+      if (!simulationId || activeId.current !== simulationId) return;
+      const request = ++snapshotRequest.current;
+      const revision = lifecycleRevision.current;
+      const isCurrent = () =>
+        !signal?.aborted &&
+        activeId.current === simulationId &&
+        request === snapshotRequest.current;
+      if (!quiet) {
+        visibleSnapshotRequest.current = request;
+        setLoading(true);
       }
-      setLoading(true);
       try {
         const detail = await getSimulation(simulationId, signal);
-        setSimulation(detail);
-        setError(null);
+        if (!isCurrent()) return;
+        hasSnapshot.current = true;
+        const lifecycleChanged = revision !== lifecycleRevision.current;
+        setSimulation((prev) => {
+          if (prev?.simulation_id !== detail.simulation_id) return detail;
+          const lifecycle =
+            lifecycleChanged ||
+            (prev.status === "STOPPED" && detail.status !== "STOPPED") ||
+            (prev.last_lifecycle_sequence ?? 0) >
+              (detail.last_lifecycle_sequence ?? 0)
+              ? prev
+              : detail;
+          const telemetry =
+            (prev.latest_telemetry?.sequence ?? 0) >
+            (detail.latest_telemetry?.sequence ?? 0)
+              ? prev.latest_telemetry
+              : detail.latest_telemetry;
+          return { ...lifecycle, latest_telemetry: telemetry };
+        });
+        if (!quiet && !lifecycleChanged) setError(null);
       } catch (err) {
-        if (err instanceof DOMException && err.name === "AbortError") {
-          return;
-        }
+        if (!isCurrent() || quiet) return;
         setError(
           err instanceof Error
             ? err.message
             : "Không thể tải thông tin phiên mô phỏng.",
         );
       } finally {
-        setLoading(false);
+        if (
+          !quiet &&
+          !signal?.aborted &&
+          activeId.current === simulationId &&
+          request === visibleSnapshotRequest.current
+        ) {
+          setLoading(false);
+        }
       }
     },
     [simulationId],
   );
 
   useEffect(() => {
+    activeId.current = simulationId;
+    selectionRevision.current += 1;
+    hasSnapshot.current = false;
+    setSimulation(null);
+    setError(null);
+    setActionBusy(false);
     setRetryableCommand(null);
     if (!simulationId) {
-      setSimulation(null);
-      setError(null);
+      setLoading(false);
       return;
     }
     const controller = new AbortController();
     void fetchSnapshot(controller.signal);
-    return () => controller.abort();
+    return () => {
+      activeId.current = null;
+      controller.abort();
+    };
   }, [simulationId, fetchSnapshot]);
 
-  const handleRealtimeEnvelope = useCallback((envelope: RealtimeEnvelope) => {
-    setSimulation((prev) => {
-      if (!prev || envelope.simulation_id !== prev.simulation_id) {
-        return prev;
+  const handleRealtimeEnvelope = useCallback(
+    (envelope: RealtimeEnvelope) => {
+      if (envelope.simulation_id !== activeId.current) return;
+      const eventType = envelope.kind === "event" ? envelope.data.type : null;
+      if (
+        envelope.kind === "run_update" ||
+        eventType === "SIMULATION_STATUS_CHANGED" ||
+        eventType === "COMMAND_FAILED"
+      ) {
+        lifecycleRevision.current += 1;
+        if (!hasSnapshot.current) {
+          // The event was persisted after an in-flight initial snapshot may have read.
+          void fetchSnapshot();
+        }
       }
-
-      if (envelope.kind === "telemetry") {
-        const data = envelope.data;
-        const seq =
-          typeof data.sequence === "number" ? data.sequence : Number.NaN;
-        if (
-          Number.isFinite(seq) &&
-          prev.latest_telemetry &&
-          seq <= prev.latest_telemetry.sequence
-        ) {
+      if (eventType === "COMMAND_FAILED") {
+        const payload =
+          (envelope.data.payload as Record<string, unknown> | undefined) ?? {};
+        const code = typeof payload.code === "string" ? payload.code : "ERROR";
+        const message =
+          typeof payload.message === "string"
+            ? payload.message
+            : "Worker từ chối lệnh lifecycle.";
+        setError(`${code}: ${message}`);
+      }
+      setSimulation((prev) => {
+        if (!prev || envelope.simulation_id !== prev.simulation_id) {
           return prev;
         }
-        const sensors = data.sensors as SensorValues | undefined;
-        if (!sensors || typeof data.simulated_time !== "string") {
-          return prev;
-        }
-        return {
-          ...prev,
-          latest_telemetry: {
-            event_id: envelope.event_id,
-            sequence: Number.isFinite(seq) ? seq : 1,
-            simulated_time: data.simulated_time,
-            sensors,
-          },
-        };
-      }
 
-      if (envelope.kind === "run_update") {
-        const data = envelope.data;
-        const nextStatus = (data.status as ApiRunStatus | undefined) ?? prev.status;
-        const nextReason =
-          (data.stop_reason as StopReason | null | undefined) ?? prev.stop_reason;
-        return {
-          ...prev,
-          status: nextStatus,
-          stop_reason: nextReason,
-          pending_command_id: null,
-          stopped_at:
-            typeof data.stopped_at === "string" ? data.stopped_at : prev.stopped_at,
-        };
-      }
-
-      if (envelope.kind === "event") {
-        const data = envelope.data;
-        const eventType = data.type;
-        const seq =
-          typeof data.sequence === "number" ? data.sequence : null;
-        const payload = (data.payload as Record<string, unknown> | undefined) ?? {};
-        const cmdId =
-          typeof payload.command_id === "string" ? payload.command_id : null;
-
-        if (eventType === "SIMULATION_STATUS_CHANGED") {
-          if (prev.status === "STOPPED") {
-            return prev;
-          }
+        if (envelope.kind === "telemetry") {
+          const data = envelope.data;
+          const seq =
+            typeof data.sequence === "number" ? data.sequence : Number.NaN;
           if (
-            seq !== null &&
-            prev.last_lifecycle_sequence !== null &&
-            seq <= prev.last_lifecycle_sequence
+            Number.isFinite(seq) &&
+            prev.latest_telemetry &&
+            seq <= prev.latest_telemetry.sequence
           ) {
             return prev;
           }
-          const nextStatus =
-            (payload.status as ApiRunStatus | undefined) ?? prev.status;
-          const nextPending =
-            cmdId && prev.pending_command_id === cmdId
-              ? null
-              : nextStatus === "STOPPED"
-                ? null
-                : prev.pending_command_id;
+          const sensors = data.sensors as SensorValues | undefined;
+          if (!sensors || typeof data.simulated_time !== "string") {
+            return prev;
+          }
+          return {
+            ...prev,
+            latest_telemetry: {
+              event_id: envelope.event_id,
+              sequence: Number.isFinite(seq) ? seq : 1,
+              simulated_time: data.simulated_time,
+              sensors,
+            },
+          };
+        }
 
+        if (envelope.kind === "run_update") {
+          const data = envelope.data;
+          const nextStatus =
+            (data.status as ApiRunStatus | undefined) ?? prev.status;
+          const nextReason =
+            (data.stop_reason as StopReason | null | undefined) ??
+            prev.stop_reason;
           return {
             ...prev,
             status: nextStatus,
-            last_lifecycle_sequence: seq ?? prev.last_lifecycle_sequence,
-            pending_command_id: nextPending,
-            started_at:
-              nextStatus === "RUNNING" && !prev.started_at
-                ? typeof data.occurred_at === "string"
-                  ? data.occurred_at
-                  : prev.started_at
-                : prev.started_at,
+            stop_reason: nextReason,
+            pending_command_id: null,
             stopped_at:
-              nextStatus === "STOPPED"
-                ? typeof data.occurred_at === "string"
-                  ? data.occurred_at
-                  : prev.stopped_at
+              typeof data.stopped_at === "string"
+                ? data.stopped_at
                 : prev.stopped_at,
-            stop_reason:
-              nextStatus === "STOPPED" ? "user_stop" : prev.stop_reason,
           };
         }
 
-        if (eventType === "COMMAND_FAILED") {
-          const code = typeof payload.code === "string" ? payload.code : "ERROR";
-          const msg =
-            typeof payload.message === "string"
-              ? payload.message
-              : "Worker từ chối lệnh lifecycle.";
-          setError(`${code}: ${msg}`);
-          return {
-            ...prev,
-            pending_command_id:
+        if (envelope.kind === "event") {
+          const data = envelope.data;
+          const seq = typeof data.sequence === "number" ? data.sequence : null;
+          const payload =
+            (data.payload as Record<string, unknown> | undefined) ?? {};
+          const cmdId =
+            typeof payload.command_id === "string" ? payload.command_id : null;
+
+          if (eventType === "SIMULATION_STATUS_CHANGED") {
+            if (prev.status === "STOPPED") {
+              return prev;
+            }
+            if (
+              seq !== null &&
+              prev.last_lifecycle_sequence !== null &&
+              seq <= prev.last_lifecycle_sequence
+            ) {
+              return prev;
+            }
+            const nextStatus =
+              (payload.status as ApiRunStatus | undefined) ?? prev.status;
+            const nextPending =
               cmdId && prev.pending_command_id === cmdId
                 ? null
-                : prev.pending_command_id,
-          };
+                : nextStatus === "STOPPED"
+                  ? null
+                  : prev.pending_command_id;
+
+            return {
+              ...prev,
+              status: nextStatus,
+              last_lifecycle_sequence: seq ?? prev.last_lifecycle_sequence,
+              pending_command_id: nextPending,
+              started_at:
+                nextStatus === "RUNNING" && !prev.started_at
+                  ? typeof data.occurred_at === "string"
+                    ? data.occurred_at
+                    : prev.started_at
+                  : prev.started_at,
+              stopped_at:
+                nextStatus === "STOPPED"
+                  ? typeof data.occurred_at === "string"
+                    ? data.occurred_at
+                    : prev.stopped_at
+                  : prev.stopped_at,
+              stop_reason:
+                nextStatus === "STOPPED" ? "user_stop" : prev.stop_reason,
+            };
+          }
+
+          if (eventType === "COMMAND_FAILED") {
+            return {
+              ...prev,
+              pending_command_id:
+                cmdId && prev.pending_command_id === cmdId
+                  ? null
+                  : prev.pending_command_id,
+            };
+          }
         }
-      }
 
-      return prev;
-    });
-  }, []);
+        return prev;
+      });
+    },
+    [fetchSnapshot],
+  );
 
-  const handleReconnected = useCallback(() => {
-    void fetchSnapshot();
-  }, [fetchSnapshot]);
+  const handleConnected = useCallback(
+    ({ isReconnect }: { isReconnect: boolean }) => {
+      void fetchSnapshot(undefined, isReconnect);
+    },
+    [fetchSnapshot],
+  );
 
   const { connectionState, wsError } = useSimulationStream({
     simulationId,
     onEvent: handleRealtimeEnvelope,
-    onReconnected: handleReconnected,
+    onConnected: handleConnected,
   });
+
+  const pendingCommandId = simulation?.pending_command_id;
+  useEffect(() => {
+    if (!pendingCommandId) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async () => {
+      await fetchSnapshot(controller.signal, true);
+      if (!controller.signal.aborted) timer = setTimeout(poll, 2000);
+    };
+    timer = setTimeout(poll, 2000);
+    return () => {
+      clearInterval(timer);
+      controller.abort();
+    };
+  }, [pendingCommandId, fetchSnapshot]);
 
   const dispatchLifecycle = useCallback(
     async (action: LifecycleActionKind, explicitCommandId?: string) => {
       if (!simulationId) return;
       const commandId = explicitCommandId ?? newCommandId();
+      const revision = lifecycleRevision.current;
+      const selection = selectionRevision.current;
+      const isCurrent = () =>
+        activeId.current === simulationId &&
+        selection === selectionRevision.current;
       setActionBusy(true);
       setError(null);
       try {
@@ -241,19 +330,26 @@ export function useSimulation(
                 ? await resumeSimulation(simulationId, commandId)
                 : await stopSimulation(simulationId, commandId);
 
+        if (!isCurrent()) return;
         setRetryableCommand(null);
-        setSimulation((prev) =>
-          prev
-            ? {
-                ...prev,
-                status: res.status,
-                worker_id: res.worker_id,
-                pending_command_id: res.pending_command_id,
-                stop_reason: res.stop_reason ?? prev.stop_reason,
-              }
-            : prev,
-        );
+        if (revision === lifecycleRevision.current) {
+          lifecycleRevision.current += 1;
+          setSimulation((prev) =>
+            prev?.simulation_id === simulationId
+              ? {
+                  ...prev,
+                  status: res.status,
+                  worker_id: res.worker_id,
+                  pending_command_id: res.pending_command_id,
+                  stop_reason: res.stop_reason ?? prev.stop_reason,
+                }
+              : prev,
+          );
+        }
+        // The accepted response may precede or follow the Worker confirmation.
+        void fetchSnapshot(undefined, true);
       } catch (err) {
+        if (!isCurrent()) return;
         const message =
           err instanceof Error ? err.message : "Gửi lệnh điều khiển thất bại.";
         setError(message);
@@ -263,10 +359,10 @@ export function useSimulation(
           err.code === "BROKER_UNAVAILABLE"
         ) {
           setRetryableCommand({ action, commandId, message });
-          void fetchSnapshot();
+          void fetchSnapshot(undefined, true);
         }
       } finally {
-        setActionBusy(false);
+        if (isCurrent()) setActionBusy(false);
       }
     },
     [simulationId, fetchSnapshot],
@@ -274,26 +370,34 @@ export function useSimulation(
 
   const reset = useCallback(async (): Promise<SimulationDetail | null> => {
     if (!simulationId) return null;
+    const selection = selectionRevision.current;
+    const isCurrent = () =>
+      activeId.current === simulationId &&
+      selection === selectionRevision.current;
     setActionBusy(true);
     setError(null);
     try {
       const created = await resetSimulation(simulationId);
+      if (!isCurrent()) return null;
       setRetryableCommand(null);
       setSimulation(created);
       onResetCreated?.(created);
       return created;
     } catch (err) {
+      if (!isCurrent()) return null;
       setError(
-        err instanceof Error ? err.message : "Không thể đặt lại phiên mô phỏng.",
+        err instanceof Error
+          ? err.message
+          : "Không thể đặt lại phiên mô phỏng.",
       );
       return null;
     } finally {
-      setActionBusy(false);
+      if (isCurrent()) setActionBusy(false);
     }
   }, [simulationId, onResetCreated]);
 
   return {
-    simulation,
+    simulation: simulation?.simulation_id === simulationId ? simulation : null,
     loading,
     actionBusy,
     error,

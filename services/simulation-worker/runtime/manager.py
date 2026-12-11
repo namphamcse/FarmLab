@@ -113,6 +113,7 @@ class SimulationManager:
         self._tick_interval_seconds = tick_interval_seconds
         self._auto_tick = auto_tick
         self._sessions: dict[str, SimulationSession] = {}
+        self._stopped_simulation_ids: set[str] = set()
 
     @property
     def worker_id(self) -> str:
@@ -129,6 +130,9 @@ class SimulationManager:
         )
 
     def _on_session_stopped(self, simulation_id: str) -> None:
+        # Reset creates a new run ID. Keep the old ID after freeing the actor
+        # so delayed RabbitMQ deliveries cannot recreate a terminal run.
+        self._stopped_simulation_ids.add(simulation_id)
         self._sessions.pop(simulation_id, None)
         logger.info(
             "Session %s stopped and removed from active pool on %s",
@@ -148,6 +152,12 @@ class SimulationManager:
         payload = command.get("payload")
         if not isinstance(payload, dict):
             raise ValueError("Command payload must be a JSON object.")
+
+        if simulation_id in self._stopped_simulation_ids:
+            logger.info(
+                "Ignoring command %s for stopped simulation %s", command_id, simulation_id
+            )
+            return
 
         normalized_command = {
             "command_id": command_id,

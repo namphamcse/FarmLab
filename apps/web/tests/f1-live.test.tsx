@@ -8,9 +8,76 @@ import {
 import { afterEach, expect, it, vi } from "vitest";
 import { FarmWorkspace } from "@/components/farm-workspace";
 import { LiveHistory } from "@/features/history/components/live-history";
+import type { CreateActionRequest } from "@/features/farm-control/types";
 import { initialFarms } from "@/lib/demo-data";
 
 afterEach(() => vi.unstubAllGlobals());
+
+it("starts a real farm session from the workspace and sends all three actions to it", async () => {
+  const farmId = "c1d83f9f-f078-4c42-b514-445ea19802b6";
+  const simulationId = "5d04a714-d2f3-4989-b414-a6eafb7bb240";
+  const timestamp = "2026-10-24T12:00:00Z";
+  const farm = {
+    id: farmId,
+    name: "Farm live",
+    area_m2: 100,
+    weather: "sunny",
+    soil: { type: "loam", initial_moisture_percent: 30 },
+    simulation: { speed_multiplier: 60, random_seed: 42 },
+  };
+  const requests: CreateActionRequest[] = [];
+  let started = false;
+  const fetcher = vi.fn(async (url: string, options?: RequestInit) => {
+    const path = new URL(url).pathname;
+    if (path === "/api/farms") return Response.json({ items: [farm], total: 1 });
+    if (path === `/api/farms/${farmId}/simulations`) {
+      if (options?.method === "POST") {
+        started = true;
+        return Response.json({ simulation_id: simulationId, status: "READY" }, { status: 202 });
+      }
+      return Response.json({
+        items: started ? [{ simulation_id: simulationId, status: "RUNNING", created_at: timestamp }] : [],
+        total: Number(started),
+      });
+    }
+    if (path === `/api/simulations/${simulationId}`) {
+      return Response.json({
+        simulation_id: simulationId, farm_id: farmId, worker_id: "worker_01",
+        status: "RUNNING", farm_config: farm, pending_command_id: null,
+        last_lifecycle_sequence: 1, latest_telemetry: null,
+      });
+    }
+    if (path === `/api/simulations/${simulationId}/actions`) {
+      if (options?.method === "POST") {
+        const request = JSON.parse(String(options.body)) as CreateActionRequest;
+        requests.push(request);
+        return Response.json({
+          ...request, simulation_id: simulationId, status: "applied",
+          created_at: timestamp, finished_at: timestamp,
+        });
+      }
+      return Response.json({ items: [], total: 0 });
+    }
+    throw new Error(`Unexpected request ${path}`);
+  });
+  vi.stubGlobal("fetch", fetcher);
+  render(<FarmWorkspace demo={false} />);
+  await screen.findByRole("heading", { name: farm.name });
+  fireEvent.click(screen.getByRole("button", { name: "Điều khiển" }));
+  const start = screen.getByRole<HTMLButtonElement>("button", { name: "Tạo và bắt đầu phiên" });
+  await waitFor(() => expect(start.disabled).toBe(false));
+  fireEvent.click(start);
+  fireEvent.click(await screen.findByRole("button", { name: "Tưới nước" }));
+  await screen.findByText("Tưới 50 L");
+  fireEvent.click(screen.getByRole("button", { name: "Bón phân" }));
+  await screen.findByText(/^Bón 5 kg/);
+  const rain = screen.getByRole<HTMLButtonElement>("button", { name: /^Mưa lớn/ });
+  await waitFor(() => expect(rain.disabled).toBe(false));
+  fireEvent.click(rain);
+  await waitFor(() => expect(rain.getAttribute("aria-pressed")).toBe("true"));
+  expect(requests.map((item) => item.type)).toEqual(["IRRIGATE", "FERTILIZE", "CHANGE_WEATHER"]);
+  expect(new Set(requests.map((item) => item.command_id)).size).toBe(3);
+});
 
 it("creates a farm through the API and loads it again after remounting", async () => {
   let rows: unknown[] = [];

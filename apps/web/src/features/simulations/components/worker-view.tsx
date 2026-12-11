@@ -22,17 +22,20 @@ const apiRunLabels: Record<ApiRunStatus, string> = {
 export function WorkerView({
   farms,
   onSelectSimulation,
+  demo = false,
 }: {
   farms: Farm[];
-  onSelectSimulation?: (simulationId: string) => void;
+  onSelectSimulation?: (simulationId: string, farmId: string) => void;
+  demo?: boolean;
 }) {
-  const { workers, isLive, loading, refresh } = useWorkers({
+  const { workers, isLive, error, loading, refresh } = useWorkers({
     pollIntervalMs: 5000,
+    enabled: !demo,
   });
 
   return (
     <div className="control-stack">
-      {!isLive ? (
+      {demo ? (
         <>
           <div className="notice">
             <Icon name="info" size={18} />
@@ -94,8 +97,24 @@ export function WorkerView({
             })}
           </div>
         </>
+      ) : !isLive ? (
+        <div className="notice" role={error ? "alert" : "status"}>
+          <Icon name="info" size={18} />
+          <span>{error ?? "Đang tải trạng thái Worker…"}</span>
+          {error && (
+            <button
+              type="button"
+              className="button secondary small-button"
+              disabled={loading}
+              onClick={() => void refresh()}
+            >
+              Thử lại
+            </button>
+          )}
+        </div>
       ) : (
         <>
+          {error && <p className="notice warning" role="alert">{error}</p>}
           <div className="notice">
             <Icon name="check" size={18} />
             <div className="flex flex-wrap items-center justify-between gap-2 full">
@@ -176,7 +195,7 @@ export function WorkerView({
                                 type="button"
                                 className="underline text-left"
                                 onClick={() =>
-                                  onSelectSimulation(run.simulation_id)
+                                  onSelectSimulation(run.simulation_id, run.farm_id)
                                 }
                               >
                                 {run.farm_name || "Farm"} (

@@ -3,11 +3,11 @@
 Virtual Farm Lab là dự án mô phỏng nông trại cho môn Hệ phân tán. Mục tiêu MVP
 là chạy nhiều phiên trên hai Worker và theo dõi thay đổi của nông trại từ dashboard.
 
-**Hiện trạng.** Web mặc định đọc, tạo và sửa farm qua FastAPI và PostgreSQL.
-Màn hình lịch sử đọc số đo và lệnh đã lưu theo phiên. F1 có DB session dùng
-chung, đồng hồ ảo và thời tiết theo seed. F2 có mô hình đất/NPK và Actions API.
-Worker runtime và Consumer vẫn là khung, nên lịch sử trên DB mới sẽ trống
-cho đến khi có phiên và dữ liệu được ghi. Alembic tạo đủ sáu bảng.
+Web mặc định dùng FastAPI để quản lý nông trại, điều khiển phiên và xem lịch sử.
+API giao phiên cho một Worker qua RabbitMQ. Worker mô phỏng đồng hồ, thời tiết,
+độ ẩm đất và NPK, đồng thời xử lý lệnh tưới, bón phân và đổi thời tiết.
+Consumer lưu số đo và kết quả lệnh vào PostgreSQL rồi chuyển cập nhật trực tiếp
+đến trình duyệt qua WebSocket. Alembic tạo đủ sáu bảng cho MVP.
 
 Xem [hướng dẫn frontend và điểm nối API](apps/web/README.md).
 
@@ -22,7 +22,7 @@ apps/
     features/simulations/         F3 — Lifecycle/live/Workers
     features/history/             F1 — History
     components/                  Thành phần UI dùng chung
-    lib/                         HTTP / WebSocket client trong tương lai
+    lib/                         HTTP và WebSocket client
   api/
     app/features/farms/           F1 — router, schema, service, repository, model
     app/features/actions/         F2 — router, schema, service, repository, model
@@ -41,14 +41,17 @@ infrastructure/rabbitmq/         Vị trí cấu hình broker (F3)
 tests/                           Vị trí unit, integration, E2E tests
 ```
 
-## Chạy khung bằng Docker
+## Chạy bằng Docker
 
 Cần Docker Engine và Docker Compose. Chạy từ thư mục gốc:
 
 ```powershell
 if (!(Test-Path .env)) { Copy-Item .env.example .env }
 docker compose config --quiet
-docker compose up --build
+docker compose up -d --wait postgres
+docker compose run --rm --no-deps --build api python -m alembic upgrade head
+docker compose up -d --build
+docker compose ps
 ```
 
 - Web: <http://localhost:3000>
@@ -57,21 +60,24 @@ docker compose up --build
 - RabbitMQ management: <http://localhost:15672>, tài khoản theo `.env`
 - PostgreSQL: `localhost:5432`, thông tin theo `.env`
 
-Compose khai báo đủ Web, API, PostgreSQL, RabbitMQ, 2 Worker và Consumer.
-**Hai Worker và Consumer sẽ ở trạng thái Exited (0)** vì entrypoint chỉ là
-placeholder. Khi cần DB cho phần backend, chạy ba migration Alembic để tạo
-đủ sáu bảng. Lệnh dưới đây cũng dùng được khi chỉ muốn chạy PostgreSQL.
+Compose chạy Web, API, PostgreSQL, RabbitMQ, hai Worker và Consumer. Chạy
+migration trước khi khởi động cả hệ thống, kể cả khi vừa pull một revision mới.
+Kiểm tra revision đang dùng bằng lệnh sau. Kết quả hiện là `003_commands (head)`.
 
 ```powershell
-docker compose up -d --wait postgres
-docker compose run --rm --no-deps --build api python -m alembic upgrade head
 docker compose run --rm --no-deps api python -m alembic current
 ```
 
-Sau khi migration chạy xong, `current` hiển thị `003_commands (head)`.
-Tạo farm trên web sau khi migration hoàn tất. Có thể tải lại trang để kiểm tra
-dữ liệu đã lưu. Đặt `NEXT_PUBLIC_DEMO_MODE=true` trong `.env` khi muốn chạy
-giao diện mô phỏng demo.
+1. Mở web, tạo nông trại trong mục **Nông trại** rồi chọn **Điều khiển**.
+2. Chọn nông trại rồi bấm **Tạo và bắt đầu phiên**, hoặc chọn một phiên đã có.
+3. Khi phiên `RUNNING`, gửi lệnh tưới, bón phân hoặc đổi thời tiết. Theo dõi
+   trạng thái lệnh và số đo trên cùng màn hình.
+4. Mở **Lịch sử mô phỏng** để xem dữ liệu đã lưu, hoặc **Hệ thống Workers**
+   để xem Worker đang giữ từng phiên. Route `/simulations` cũng cho phép mở
+   nhanh một phiên bằng UUID.
+
+Đặt `NEXT_PUBLIC_DEMO_MODE=true` trong `.env` nếu muốn mở giao diện demo dùng
+dữ liệu mẫu. Chế độ trực tiếp là mặc định.
 
 ```powershell
 docker compose down
@@ -82,7 +88,8 @@ Dockerfile web dùng development server; cấu hình production là việc tiế
 
 ## Chạy từng phần trên máy
 
-Node.js 22+ và Python 3.12+. Chạy web trong terminal riêng:
+Node.js 22+ và Python 3.12+. Để chạy web riêng, khởi động các dịch vụ backend
+theo phần Docker rồi mở terminal khác.
 
 ```powershell
 cd apps/web
@@ -90,21 +97,22 @@ npm.cmd ci
 npm.cmd run dev
 ```
 
-API (từ thư mục gốc, dùng venv riêng để không thay đổi Python hệ thống):
+Để phát triển API trực tiếp, dùng venv riêng và chạy các lệnh từ thư mục gốc.
+PostgreSQL cần có migration và RabbitMQ cần chạy trước. Chỉ chạy một API trên
+cổng `8000`.
 
 ```powershell
 python -m venv .venv
 .venv/Scripts/python -m pip install -r apps/api/requirements.txt
 $env:PYTHONPATH = (Resolve-Path shared/python).Path
 $env:DATABASE_URL = "postgresql+psycopg://farmlab:farmlab_dev@localhost:5432/farmlab"
+$env:AMQP_URL = "amqp://farmlab:farmlab_dev@localhost:5672/"
+.venv/Scripts/python -m alembic -c apps/api/alembic.ini upgrade head
 .venv/Scripts/python -m uvicorn app.main:app --app-dir apps/api --reload
 ```
 
-Chạy stub Worker/Consumer từ gốc bằng `python services/simulation-worker/main.py`
-hoặc `python services/telemetry-consumer/main.py`. Chúng chỉ in thông báo scaffold.
-Các biến kết nối DB/broker mới được chuẩn bị trong Compose; thành viên sẽ thêm
-phần đọc cấu hình và kết nối khi hiện thực. Nếu chạy service ngoài Docker,
-hostname DB/broker cần là `localhost`.
+Có thể giữ hai Worker và Consumer trong Docker khi chạy API trực tiếp.
+Điều chỉnh hai URL kết nối nếu dùng tài khoản hoặc cổng khác giá trị mặc định.
 
 ## Hướng dẫn
 
@@ -173,7 +181,7 @@ checkpoint, failover và recovery thuộc Advanced.
 3. **Tuần 3** — Hoàn thiện điều khiển phiên, xem lịch sử và chạy hai farm trên hai Worker.
 4. **Tuần 4** — Kiểm thử khi tắt một Worker hoặc khởi động lại Consumer, sửa lỗi tích hợp và tập demo.
 
-## Kiểm tra khi bắt đầu hiện thực
+## Kiểm thử
 
 ```powershell
 docker compose config --quiet
@@ -190,3 +198,12 @@ Pop-Location
 Để chạy test tích hợp F1, đặt `F1_TEST_DATABASE_URL` trỏ đến PostgreSQL dành cho
 kiểm thử và chạy `.venv/Scripts/python -m pytest tests/integration/test_f1_postgres.py`.
 Test tạo schema riêng, áp dụng migration, kiểm tra lưu farm và lịch sử, rồi xóa schema.
+
+Chạy E2E với một stack Compose dành cho kiểm thử, gồm hai Worker đang online.
+Bộ test tạo nông trại và dừng các phiên có sẵn để đo phân tải từ trạng thái rỗng.
+
+```powershell
+$env:RUN_E2E = "1"
+.venv/Scripts/python -m pytest tests/e2e/test_system_e2e.py -v
+Remove-Item Env:RUN_E2E
+```
