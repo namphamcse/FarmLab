@@ -19,6 +19,7 @@ import {
   type ActionCommandRecord,
   type CreateActionRequest,
 } from "../types";
+import weatherStyles from "./weather-scene.module.css";
 
 const CUSTOM_RATIO = "custom";
 const weatherOptions = [
@@ -47,6 +48,12 @@ const weatherOptions = [
     detail: "Mưa lớn và gió mạnh",
   },
 ] satisfies { key: Weather; icon: IconName; text: string; detail: string }[];
+
+const rainDrops = Array.from({ length: 22 }, (_, index) => ({
+  left: `${24 + index * 3.8}%`,
+  top: `${(index * 23) % 83}%`,
+  animationDelay: `-${(index * 97) % 690}ms`,
+}));
 
 function formatCommandSummary(command: ActionCommandRecord): string {
   const payload = command.payload;
@@ -259,15 +266,36 @@ export function ControlPanel({
           <span>{validationError ?? apiError}</span>
         </div>
       )}
-      <section className="panel weather-panel">
-        <div className="panel-heading">
+      <section
+        className={`panel weather-panel ${weatherStyles.panel}`}
+        data-weather={weather}
+      >
+        <header className={weatherStyles.banner}>
+          <div className={weatherStyles.scene} aria-hidden="true">
+            <div className={weatherStyles.landscape} />
+            <div className={weatherStyles.tint} />
+            <div className={weatherStyles.sun} />
+            <div className={weatherStyles.clouds} />
+            <div className={weatherStyles.rain}>
+              {rainDrops.map((drop) => (
+                <span style={drop} key={drop.left} />
+              ))}
+            </div>
+            <div className={weatherStyles.wind} />
+          </div>
           <h2>Kịch bản thời tiết</h2>
-          <span className="tag">
+          <span className={weatherStyles.badge}>
+            <Icon
+              name={
+                weatherOptions.find(({ key }) => key === weather)?.icon ?? "sun"
+              }
+              size={15}
+            />
             {weatherLabels[weather]}
             {pendingWeather &&
               ` · ${COMMAND_STATUS_LABELS[pendingWeather.status]}`}
           </span>
-        </div>
+        </header>
         <div className="weather-options">
           {weatherOptions.map((option) => (
             <button

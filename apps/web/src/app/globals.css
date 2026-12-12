@@ -1357,14 +1357,11 @@ label {
   color: #95a18f;
   line-height: 1.6;
 }
-.weather-panel {
-  padding: 26px;
-}
 .weather-options {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 14px;
-  margin-top: 25px;
+  padding: 12px 16px 16px;
 }
 .weather-option {
   display: flex;
@@ -2248,7 +2245,6 @@ td small {
     font-size: 0.75rem;
   }
   .control-card,
-  .weather-panel,
   .worker-card,
   .architecture-panel {
     padding: 22px;
@@ -2669,7 +2665,7 @@ td,
   gap: 12px;
 }
 .simulation-actions .control-grid { align-items: start; }
-.simulation-actions :is(.control-card, .weather-panel) {
+.simulation-actions .control-card {
   padding: 16px 18px;
 }
 .simulation-actions .control-card {
@@ -2682,7 +2678,6 @@ td,
 }
 .simulation-actions .weather-options {
   gap: 8px;
-  margin-top: 12px;
 }
 .simulation-actions .weather-option {
   display: grid;

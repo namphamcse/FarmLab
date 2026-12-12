@@ -135,9 +135,14 @@ describe("ControlPanel API mode (F2)", () => {
         pollIntervalMs: 0,
       };
       const view = render(<ControlPanel {...props} />);
+      const weatherPanel = screen
+        .getByRole("heading", { name: "Kịch bản thời tiết" })
+        .closest("section");
+      expect(weatherPanel?.dataset.weather).toBe("sunny");
       const clouds = screen.getByRole("button", { name: "Nhiều mây" });
       fireEvent.click(clouds);
       expect(clouds.getAttribute("aria-pressed")).toBe("true");
+      expect(weatherPanel?.dataset.weather).toBe("cloudy");
       const toast = within(screen.getByRole("status"));
       expect(toast.getByText("Thời tiết: Nhiều mây")).toBeDefined();
       expect(toast.getByText("Đang gửi")).toBeDefined();
@@ -174,6 +179,7 @@ describe("ControlPanel API mode (F2)", () => {
       expect(clouds.getAttribute("aria-pressed")).toBe(
         failed ? "false" : "true",
       );
+      expect(weatherPanel?.dataset.weather).toBe(failed ? "sunny" : "cloudy");
       expect(screen.getByRole("status").textContent).toContain(
         failed ? "Thất bại" : "Đã áp dụng",
       );

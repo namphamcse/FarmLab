@@ -1,0 +1,273 @@
+.panel {
+  --sky: #45676b;
+  --tint: #536c731b;
+  --grade: saturate(0.9);
+  --cloud-cover: 0;
+  --cloud-color: #e2edf6;
+  --cloud-motion: paused;
+  --rain-opacity: 0;
+  --rain-motion: paused;
+  --rain-tilt: 8deg;
+  --rain-speed: 680ms;
+  --accent: #325c58;
+  --accent-bg: #eaf3f0;
+  --accent-border: #a6c1b7;
+}
+
+.panel[data-weather="sunny"] {
+  --sky: #557775;
+  --tint: #fca33026;
+  --grade: saturate(1.18) brightness(1.07) sepia(0.12);
+  --accent: #795214;
+  --accent-bg: #fff5df;
+  --accent-border: #d8af66;
+}
+
+.panel[data-weather="cloudy"] {
+  --sky: #506673;
+  --tint: #6b879a42;
+  --grade: saturate(0.58) brightness(0.92);
+  --cloud-cover: 0.73;
+  --cloud-motion: running;
+  --accent: #3e576d;
+  --accent-bg: #edf2f6;
+  --accent-border: #a9bdce;
+}
+
+.panel[data-weather="rainy"] {
+  --sky: #345662;
+  --tint: #1e5e854d;
+  --grade: saturate(0.7) brightness(0.77);
+  --cloud-cover: 0.55;
+  --cloud-color: #8ba5b7;
+  --cloud-motion: running;
+  --rain-opacity: 0.82;
+  --rain-motion: running;
+  --accent: #205b79;
+  --accent-bg: #e9f4fa;
+  --accent-border: #93bbd0;
+}
+
+.panel[data-weather="storm"] {
+  --sky: #29334b;
+  --tint: #34315f6b;
+  --grade: saturate(0.48) brightness(0.59) contrast(1.1);
+  --cloud-cover: 0.87;
+  --cloud-color: #929ab6;
+  --cloud-motion: running;
+  --rain-opacity: 1;
+  --rain-motion: running;
+  --rain-tilt: 25deg;
+  --rain-speed: 405ms;
+  --accent: #554575;
+  --accent-bg: #f0edf7;
+  --accent-border: #b8accd;
+}
+
+.banner {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 10px;
+  min-height: 120px;
+  padding: 16px;
+  overflow: hidden;
+  border-radius: 9px 9px 0 0;
+  background: var(--sky);
+  color: #fff;
+  transition: background-color 500ms ease;
+}
+
+.banner h2 {
+  font-size: 1.06rem;
+  line-height: 1.25;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 5px 9px;
+  border: 1px solid #ffffff61;
+  border-radius: 7px;
+  background: #13262de0;
+  color: #f6fafc;
+  font-size: 0.75rem;
+  line-height: 1.3;
+}
+
+.scene {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.scene::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+  background:
+    linear-gradient(90deg, #102128ed, #102128b0 29%, #10212835 64%, #1021280d),
+    linear-gradient(0deg, #071a2460, transparent 50%);
+}
+
+.landscape,
+.tint,
+.rain,
+.wind {
+  position: absolute;
+  inset: 0;
+}
+
+.landscape {
+  background: url("/farm-weather-landscape.webp") center 58% / cover no-repeat;
+  filter: var(--grade);
+  transition: filter 500ms ease;
+}
+
+.tint {
+  background: var(--tint);
+  transition: background-color 500ms ease;
+}
+
+.sun {
+  position: absolute;
+  top: 17%;
+  right: 16%;
+  width: 35px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #fff3bd;
+  box-shadow:
+    0 0 15px 6px #ffda8abf,
+    0 0 60px 23px #ffa92980;
+  opacity: 0;
+  transition: opacity 500ms ease;
+  animation: sunlight 5.5s ease-in-out infinite alternate paused;
+}
+
+.panel[data-weather="sunny"] .sun {
+  opacity: 1;
+  animation-play-state: running;
+}
+
+.clouds {
+  --cloud-duration: 13s;
+  position: absolute;
+  inset: -26% -10% 14% 24%;
+  background:
+    radial-gradient(ellipse at 75% 28%, var(--cloud-color) 9%, transparent 38%),
+    radial-gradient(
+      ellipse at 58% 40%,
+      var(--cloud-color) 11%,
+      transparent 39%
+    ),
+    radial-gradient(ellipse at 90% 47%, var(--cloud-color) 6%, transparent 32%),
+    radial-gradient(ellipse at 32% 60%, var(--cloud-color) 2%, transparent 27%);
+  opacity: var(--cloud-cover);
+  transition: opacity 500ms ease;
+  animation: cloud-drift var(--cloud-duration) ease-in-out infinite alternate
+    var(--cloud-motion);
+}
+
+.panel[data-weather="storm"] .clouds {
+  --cloud-duration: 5s;
+}
+
+.rain {
+  opacity: var(--rain-opacity);
+  transform: skewX(var(--rain-tilt));
+  transition:
+    opacity 350ms ease,
+    transform 500ms ease;
+}
+
+.rain span {
+  position: absolute;
+  width: 1px;
+  height: 21px;
+  border-radius: 50%;
+  background: linear-gradient(transparent, #ddf2fc);
+  animation: rain-fall var(--rain-speed) linear infinite var(--rain-motion);
+}
+
+.rain span:nth-child(even) {
+  height: 13px;
+  opacity: 0.56;
+  animation-duration: calc(var(--rain-speed) * 1.35);
+}
+
+.wind {
+  background:
+    linear-gradient(90deg, transparent, #e4eeff61, transparent) 22% 36% / 42%
+      1px no-repeat,
+    linear-gradient(90deg, transparent, #e4eeff4d, transparent) 82% 59% / 30%
+      1px no-repeat;
+  opacity: 0;
+  transition: opacity 350ms ease;
+  animation: gust 2.6s ease-in-out infinite paused;
+}
+
+.panel[data-weather="storm"] .wind {
+  opacity: 1;
+  animation-play-state: running;
+}
+
+.panel :global(.weather-option) {
+  color: #52655b;
+}
+
+.panel :global(.weather-option.selected) {
+  border-color: var(--accent-border);
+  background: var(--accent-bg);
+  color: var(--accent);
+}
+
+.panel :global(.weather-option:not(:disabled):hover) {
+  border-color: var(--accent-border);
+}
+
+@keyframes sunlight {
+  from {
+    transform: scale(0.94);
+  }
+  to {
+    transform: scale(1.08);
+  }
+}
+
+@keyframes cloud-drift {
+  from {
+    transform: translateX(-9%);
+  }
+  to {
+    transform: translateX(11%);
+  }
+}
+
+@keyframes rain-fall {
+  from {
+    transform: translateY(-96px);
+  }
+  to {
+    transform: translateY(122px);
+  }
+}
+
+@keyframes gust {
+  from,
+  to {
+    opacity: 0;
+    transform: translateX(-12%);
+  }
+  65% {
+    opacity: 0.8;
+    transform: translateX(12%);
+  }
+}
