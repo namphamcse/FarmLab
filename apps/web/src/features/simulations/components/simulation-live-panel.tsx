@@ -9,6 +9,7 @@ import type { WsConnectionState } from "@/lib/websocket";
 import { useSimulation } from "../hooks/use-simulation";
 import type { ReadingHighlights } from "../hooks/use-soil-reading-feedback";
 import type { SensorValues, SimulationDetail } from "../types";
+import { SimulationCharts } from "./simulation-charts";
 import {
   getSensorMoodAttributes,
   SensorTileBackdrop,
@@ -250,10 +251,12 @@ export function SimulationLivePanel({
   const readingsId = useId();
   const {
     simulation,
+    recentTelemetry,
     loading,
     actionBusy,
     actionEventId,
     trackSoilAction,
+    cancelSoilAction,
     readingHighlights,
     error,
     retryableCommand,
@@ -529,6 +532,7 @@ export function SimulationLivePanel({
                   simulationId={simulationId}
                   actionEventId={actionEventId}
                   onSoilActionSubmitted={trackSoilAction}
+                  onSoilActionFailed={cancelSoilAction}
                   disabled={!canControl}
                 />
               </section>
@@ -542,6 +546,13 @@ export function SimulationLivePanel({
                   <h2 id={`${readingsId}-heading`}>Thông số mô phỏng</h2>
                   {!telemetry && <span>Chưa nhận được số đo</span>}
                 </header>
+                <SimulationCharts
+                  key={simulationId}
+                  simulationId={simulationId}
+                  latest={telemetry}
+                  recent={recentTelemetry}
+                  connected={connectionState === "connected"}
+                />
                 <div className="simulation-sensor-groups">
                   <SensorGroup
                     title="Môi trường"

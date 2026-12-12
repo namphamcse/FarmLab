@@ -48,22 +48,29 @@ def test_irrigate_adds_liters_divided_by_area_and_deduplicates_command_id():
     assert replay.state.soil_water_mm == pytest.approx(65.0)
 
 
-def test_irrigate_caps_soil_column_at_depth_and_leaches_overflow():
+@pytest.mark.parametrize(("soil_type", "saturation_pct"), [("sandy", 38.0), ("loam", 46.0), ("clay", 52.0)])
+def test_irrigate_caps_at_soil_saturation_and_leaches_overflow(soil_type: str, saturation_pct: float):
     cfg = _config(area_m2=100.0)
+    cfg["soil"]["type"] = soil_type  # type: ignore[typeddict-item]
     state = initialize_simulation_state(cfg, simulated_time=datetime(2026, 10, 24, 12, 0, tzinfo=UTC))
     processed: set[str] = set()
     command = {
         "command_id": str(uuid4()),
         "simulation_id": str(uuid4()),
         "type": "IRRIGATE",
-        "payload": {"water_liters": 25_000.0},  # 250 mm > remaining 140 mm capacity
+        "payload": {"water_liters": 5_000.0},  # +50 mm -> 110 mm > saturation_mm for every soil type
         "created_at": "2026-10-24T12:00:00Z",
     }
 
     outcome = apply_action(state, command, config=cfg, processed_command_ids=processed)
+    expected_saturation_mm = DEFAULT_SOIL_PARAMS.soil_depth_mm * saturation_pct / 100.0
     assert outcome.status == "applied"
-    assert outcome.state.soil_water_mm == pytest.approx(DEFAULT_SOIL_PARAMS.soil_depth_mm)
+    assert outcome.state.soil_water_mm == pytest.approx(expected_saturation_mm)
     assert outcome.state.nutrients.nitrogen_g < state.nutrients.nitrogen_g
+
+    # Subsequent dry tick must not suffer a sudden saturation-excess cliff drop.
+    next_balance = soil.step(outcome.state, WeatherReading(25.0, 60.0, 40_000.0, 0.0, 2.0), 120.0, config=cfg)
+    assert 0.0 < outcome.state.soil_water_mm - next_balance.soil_water_mm < 2.0
 
 
 def test_fertilize_and_change_weather_sequential_with_tick():
@@ -140,3 +147,24 @@ def test_invalid_action_emits_action_failed_and_deduplicates_retries():
     replay = apply_action(state, bad_cmd, config=cfg, processed_command_ids=processed)
     assert replay.status == "duplicate"
     assert replay.event_type is None
+
+    zero_npk = apply_action(
+        state,
+        {
+            "command_id": str(uuid4()),
+            "simulation_id": str(uuid4()),
+            "type": "FERTILIZE",
+            "payload": {
+                "fertilizer_kg": 5.0,
+                "n_percent": 0.0,
+                "p2o5_percent": 0.0,
+                "k2o_percent": 0.0,
+            },
+            "created_at": "2026-10-24T12:00:01Z",
+        },
+        config=cfg,
+        processed_command_ids=processed,
+    )
+    assert zero_npk.status == "failed"
+    assert zero_npk.event_type == "ACTION_FAILED"
+    assert zero_npk.error_code == "INVALID_ACTION_PAYLOAD"

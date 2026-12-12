@@ -14,6 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.errors import ApiError
+from farmlab_shared.db.repositories import DEFAULT_OFFLINE_THRESHOLD_SECONDS, WorkerRepository
 from .models import SimulationCommand
 
 ACTION_TYPES: tuple[str, ...] = ("IRRIGATE", "FERTILIZE", "CHANGE_WEATHER")
@@ -36,6 +37,12 @@ class SimulationConflictError(RepositoryError):
     """Raised on invalid lifecycle state or command_id payload/simulation mismatch."""
 
     http_status = 409
+
+
+class WorkerOfflineError(RepositoryError):
+    """Raised when the run's assigned worker has exceeded its heartbeat timeout."""
+
+    http_status = 503
 
 
 @dataclass(frozen=True, slots=True)
@@ -151,8 +158,14 @@ class ActionRepository(Protocol):
 class SqlAlchemyActionRepository:
     """PostgreSQL-backed ActionRepository using SQLAlchemy 2.0 sessions."""
 
-    def __init__(self, session_factory: sessionmaker[Session]) -> None:
+    def __init__(
+        self,
+        session_factory: sessionmaker[Session],
+        *,
+        offline_threshold_seconds: int = DEFAULT_OFFLINE_THRESHOLD_SECONDS,
+    ) -> None:
         self._session_factory = session_factory
+        self._offline_threshold_seconds = offline_threshold_seconds
 
     def _lock_run(self, session: Session, simulation_id: UUID) -> SimulationRunSnapshot:
         row = session.execute(
@@ -175,7 +188,7 @@ class SqlAlchemyActionRepository:
             pending_command_id=row["pending_command_id"],
         )
 
-    def _assert_run_accepts_action(self, run: SimulationRunSnapshot) -> str:
+    def _assert_run_accepts_action(self, session: Session, run: SimulationRunSnapshot) -> str:
         if run.status != "RUNNING":
             raise SimulationConflictError(
                 "SIMULATION_NOT_RUNNING",
@@ -196,6 +209,19 @@ class SqlAlchemyActionRepository:
                 "WORKER_NOT_ASSIGNED",
                 "Simulation does not have an assigned worker",
                 details={"simulation_id": str(run.id)},
+            )
+        if not WorkerRepository.is_worker_online(
+            session,
+            run.worker_id,
+            offline_threshold_seconds=self._offline_threshold_seconds,
+        ):
+            raise WorkerOfflineError(
+                "WORKER_OFFLINE",
+                (
+                    f"Assigned worker {run.worker_id!r} is offline. Stop the simulation "
+                    "to finalize it as worker_lost."
+                ),
+                details={"simulation_id": str(run.id), "worker_id": run.worker_id},
             )
         return run.worker_id
 
@@ -227,7 +253,7 @@ class SqlAlchemyActionRepository:
                         )
 
                     if existing.status == "failed" and existing.failure_source == "publish":
-                        worker_id = self._assert_run_accepts_action(run)
+                        worker_id = self._assert_run_accepts_action(session, run)
                         existing.status = "pending_publish"
                         existing.finished_at = None
                         existing.failure_source = None
@@ -241,7 +267,7 @@ class SqlAlchemyActionRepository:
                         )
 
                     if existing.status == "pending_publish":
-                        worker_id = self._assert_run_accepts_action(run)
+                        worker_id = self._assert_run_accepts_action(session, run)
                         return PrepareActionResult(
                             decision="publish",
                             command=_to_command_record(existing),
@@ -254,7 +280,7 @@ class SqlAlchemyActionRepository:
                         worker_id=run.worker_id,
                     )
 
-                worker_id = self._assert_run_accepts_action(run)
+                worker_id = self._assert_run_accepts_action(session, run)
                 new_row = SimulationCommand(
                     command_id=command_id,
                     simulation_id=simulation_id,
@@ -387,6 +413,14 @@ class InMemoryActionRepository:
         self._lock = threading.Lock()
         self.runs: dict[UUID, SimulationRunSnapshot] = {}
         self.commands: dict[UUID, CommandRecord] = {}
+        self.offline_workers: set[str] = set()
+
+    def set_worker_online(self, worker_id: str, online: bool) -> None:
+        with self._lock:
+            if online:
+                self.offline_workers.discard(worker_id)
+            else:
+                self.offline_workers.add(worker_id)
 
     def seed_run(self, run: SimulationRunSnapshot) -> None:
         with self._lock:
@@ -504,8 +538,7 @@ class InMemoryActionRepository:
                 worker_id=worker_id,
             )
 
-    @staticmethod
-    def _assert_run_accepts_action(run: SimulationRunSnapshot) -> str:
+    def _assert_run_accepts_action(self, run: SimulationRunSnapshot) -> str:
         if run.status != "RUNNING":
             raise SimulationConflictError(
                 "SIMULATION_NOT_RUNNING",
@@ -526,6 +559,15 @@ class InMemoryActionRepository:
                 "WORKER_NOT_ASSIGNED",
                 "Simulation does not have an assigned worker",
                 details={"simulation_id": str(run.id)},
+            )
+        if run.worker_id in self.offline_workers:
+            raise WorkerOfflineError(
+                "WORKER_OFFLINE",
+                (
+                    f"Assigned worker {run.worker_id!r} is offline. Stop the simulation "
+                    "to finalize it as worker_lost."
+                ),
+                details={"simulation_id": str(run.id), "worker_id": run.worker_id},
             )
         return run.worker_id
 

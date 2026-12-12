@@ -2908,6 +2908,72 @@ td,
 .simulation-actions .control-stack :is(button, input, select) {
   scroll-margin-top: 132px;
 }
+.simulation-charts > summary {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 12px 14px;
+  cursor: pointer;
+  list-style: none;
+  color: #245b47;
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+.simulation-charts > summary::-webkit-details-marker { display: none; }
+.simulation-charts > summary svg:last-child { margin-inline-start: auto; }
+.simulation-charts[open] > summary svg:last-child { transform: rotate(180deg); }
+.simulation-charts > summary:focus-visible {
+  outline: 2px solid #3c7b57;
+  outline-offset: -3px;
+  border-radius: inherit;
+}
+.simulation-chart-content {
+  padding: 0 12px 13px;
+  border-top: 1px solid #e4ece6;
+}
+.simulation-chart-content .chart-tabs {
+  flex-wrap: wrap;
+  gap: 0 16px;
+  margin-top: 0;
+}
+.simulation-chart-content .chart-tabs button {
+  padding: 10px 0 8px;
+  color: #4f665a;
+}
+.simulation-chart-content .chart-tabs button.active { color: #245b47; }
+.simulation-chart-content .chart-container { height: 215px; }
+.simulation-chart-content .chart-caption,
+.simulation-chart-legend,
+.simulation-chart-empty,
+.simulation-chart-feedback {
+  color: #4f665a;
+  font-size: 0.75rem;
+}
+.simulation-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 12px;
+  margin: 11px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.simulation-chart-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.simulation-chart-legend i {
+  width: 14px;
+  border-top: 2px solid currentColor;
+}
+.simulation-chart-empty { padding-top: 12px; }
+.simulation-chart-feedback {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
 .simulation-sensor-groups {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);

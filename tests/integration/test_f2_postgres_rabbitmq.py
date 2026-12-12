@@ -136,7 +136,10 @@ async def test_postgres_and_rabbitmq_action_publish_and_unroutable_handling():
                 {"f1": farm_id, "f2": unbound_farm_id},
             )
             conn.execute(
-                text("INSERT INTO worker_nodes (id) VALUES (:w1), (:w2)"),
+                text(
+                    "INSERT INTO worker_nodes (id, last_seen_at, last_heartbeat_at) "
+                    "VALUES (:w1, now(), now()), (:w2, now(), now())"
+                ),
                 {"w1": worker_id, "w2": unbound_worker},
             )
             conn.execute(

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import {
   Area,
   AreaChart,
@@ -19,6 +19,7 @@ const metrics = {
 };
 
 export function SensorChart() {
+  const gradientId = useId();
   const [metric, setMetric] = useState<keyof typeof metrics>("moisture");
   const [range, setRange] = useState("24");
   const current = metrics[metric];
@@ -71,7 +72,7 @@ export function SensorChart() {
             accessibilityLayer
           >
             <defs>
-              <linearGradient id="sensor-gradient" x1="0" y1="0" x2="0" y2="1">
+              <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stopColor={current.color} stopOpacity={0.2} />
                 <stop
                   offset="95%"
@@ -112,7 +113,7 @@ export function SensorChart() {
               dataKey={metric}
               stroke={current.color}
               strokeWidth={2.5}
-              fill="url(#sensor-gradient)"
+              fill={`url(#${gradientId})`}
               activeDot={{ r: 5, strokeWidth: 3, stroke: "white" }}
               isAnimationActive={false}
             />

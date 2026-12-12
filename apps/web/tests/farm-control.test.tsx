@@ -225,4 +225,67 @@ describe("ControlPanel API mode (F2)", () => {
     expect(screen.getByRole("alert").textContent).toContain("100%");
     expect(submitAction).not.toHaveBeenCalled();
   });
+
+  it("blocks 0-0-0 custom NPK ratio, skips redundant weather selection, and cleans up failed soil tracking", async () => {
+    const submitAction = vi.fn(async () => {
+      throw new ActionClientError("Worker is offline", {
+        status: 503,
+        code: "WORKER_OFFLINE",
+      });
+    });
+    const onSoilActionSubmitted = vi.fn();
+    const onSoilActionFailed = vi.fn();
+    const transport: ActionTransport = {
+      listActions: vi.fn(async () => ({
+        items: [],
+        total: 0,
+        limit: 50,
+        offset: 0,
+      })),
+      submitAction,
+    };
+
+    render(
+      <ControlPanel
+        farm={initialFarms[0]}
+        simulationId="sim-123"
+        transport={transport}
+        pollIntervalMs={0}
+        onSoilActionSubmitted={onSoilActionSubmitted}
+        onSoilActionFailed={onSoilActionFailed}
+      />,
+    );
+
+    // C-06: clicking the already-active weather preset does not dispatch a redundant command.
+    fireEvent.click(screen.getByRole("button", { name: "Ngày nắng" }));
+    expect(submitAction).not.toHaveBeenCalled();
+
+    // C-05: 0-0-0 custom fertilizer is rejected client-side.
+    fireEvent.change(screen.getByLabelText("Tỷ lệ N–P–K"), {
+      target: { value: "custom" },
+    });
+    fireEvent.change(screen.getByLabelText("N (%)"), {
+      target: { value: "0" },
+    });
+    fireEvent.change(screen.getByLabelText("P₂O₅ (%)"), {
+      target: { value: "0" },
+    });
+    fireEvent.change(screen.getByLabelText("K₂O (%)"), {
+      target: { value: "0" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Bón phân" }));
+    expect(screen.getByRole("alert").textContent).toContain("lớn hơn 0%");
+    expect(submitAction).not.toHaveBeenCalled();
+
+    // C-03 & C-04: rejected irrigation cleans up tracking and does not show Retry on WORKER_OFFLINE.
+    fireEvent.click(screen.getByRole("button", { name: "Tưới nước" }));
+    await waitFor(() => {
+      expect(onSoilActionFailed).toHaveBeenCalledTimes(1);
+    });
+    expect(onSoilActionSubmitted).toHaveBeenCalledTimes(1);
+    expect(onSoilActionFailed).toHaveBeenCalledWith(
+      onSoilActionSubmitted.mock.calls[0][0],
+    );
+    expect(screen.queryByRole("button", { name: "Thử lại" })).toBeNull();
+  });
 });

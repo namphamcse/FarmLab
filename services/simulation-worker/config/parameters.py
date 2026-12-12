@@ -71,7 +71,7 @@ class SoilModelParams:
     # K = 2 * 39.098 / 94.196  = 0.83014...
     p_from_p2o5: float = 0.4364
     k_from_k2o: float = 0.8301
-    reference_et_mm_h: float = 0.18
+    reference_et_mm_h: float = 0.55
     nitrogen_uptake_per_hour: float = 0.0012
     phosphorus_uptake_per_hour: float = 0.0005
     potassium_uptake_per_hour: float = 0.0009

@@ -15,6 +15,7 @@ import {
 } from "../api";
 import type {
   ApiRunStatus,
+  LatestTelemetry,
   RealtimeEnvelope,
   SensorValues,
   SimulationDetail,
@@ -34,12 +35,28 @@ export interface RetryableCommandState {
   message: string;
 }
 
+const TELEMETRY_BUFFER_LIMIT = 60;
+const EMPTY_TELEMETRY: LatestTelemetry[] = [];
+
+function appendTelemetrySample(
+  prev: LatestTelemetry[],
+  incoming: LatestTelemetry,
+): LatestTelemetry[] {
+  if (prev.some((item) => item.sequence === incoming.sequence)) return prev;
+  const next = [...prev, incoming].sort((a, b) => a.sequence - b.sequence);
+  return next.length > TELEMETRY_BUFFER_LIMIT
+    ? next.slice(-TELEMETRY_BUFFER_LIMIT)
+    : next;
+}
+
 export interface UseSimulationResult {
   simulation: SimulationDetail | null;
+  recentTelemetry: LatestTelemetry[];
   loading: boolean;
   actionBusy: boolean;
   actionEventId: string | null;
   trackSoilAction: (commandId: string, type: SoilActionType) => void;
+  cancelSoilAction: (commandId: string) => void;
   readingHighlights: ReadingHighlights;
   error: string | null;
   retryableCommand: RetryableCommandState | null;
@@ -58,6 +75,7 @@ export function useSimulation(
   onResetCreated?: (newSimulation: SimulationDetail) => void,
 ): UseSimulationResult {
   const [simulation, setSimulation] = useState<SimulationDetail | null>(null);
+  const [recentTelemetry, setRecentTelemetry] = useState<LatestTelemetry[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
   const [actionBusy, setActionBusy] = useState<boolean>(false);
   const [actionEventId, setActionEventId] = useState<string | null>(null);
@@ -70,8 +88,12 @@ export function useSimulation(
   const snapshotRequest = useRef(0);
   const visibleSnapshotRequest = useRef(0);
   const hasSnapshot = useRef(false);
-  const { trackSoilAction, finishSoilAction, readingHighlights } =
-    useSoilReadingFeedback(
+  const {
+    trackSoilAction,
+    cancelSoilAction,
+    finishSoilAction,
+    readingHighlights,
+  } = useSoilReadingFeedback(
       simulationId,
       simulation?.simulation_id === simulationId
         ? simulation?.latest_telemetry
@@ -112,6 +134,12 @@ export function useSimulation(
               : detail.latest_telemetry;
           return { ...lifecycle, latest_telemetry: telemetry };
         });
+        if (detail.latest_telemetry) {
+          const snapshotTelemetry = detail.latest_telemetry;
+          setRecentTelemetry((prev) =>
+            appendTelemetrySample(prev, snapshotTelemetry),
+          );
+        }
         if (!quiet && !lifecycleChanged) setError(null);
       } catch (err) {
         if (!isCurrent() || quiet) return;
@@ -139,6 +167,7 @@ export function useSimulation(
     selectionRevision.current += 1;
     hasSnapshot.current = false;
     setSimulation(null);
+    setRecentTelemetry([]);
     setError(null);
     setActionBusy(false);
     setActionEventId(null);
@@ -196,15 +225,27 @@ export function useSimulation(
             : "Worker từ chối lệnh lifecycle.";
         setError(`${code}: ${message}`);
       }
-      setSimulation((prev) => {
-        if (!prev || envelope.simulation_id !== prev.simulation_id) {
-          return prev;
+      if (envelope.kind === "telemetry") {
+        const data = envelope.data;
+        const seq =
+          typeof data.sequence === "number" ? data.sequence : Number.NaN;
+        const sensors = data.sensors as SensorValues | undefined;
+        if (!sensors || typeof data.simulated_time !== "string") {
+          return;
         }
-
-        if (envelope.kind === "telemetry") {
-          const data = envelope.data;
-          const seq =
-            typeof data.sequence === "number" ? data.sequence : Number.NaN;
+        const incomingTelemetry: LatestTelemetry = {
+          event_id: envelope.event_id,
+          sequence: Number.isFinite(seq) ? seq : 1,
+          simulated_time: data.simulated_time,
+          sensors,
+        };
+        setRecentTelemetry((prev) =>
+          appendTelemetrySample(prev, incomingTelemetry),
+        );
+        setSimulation((prev) => {
+          if (!prev || envelope.simulation_id !== prev.simulation_id) {
+            return prev;
+          }
           if (
             Number.isFinite(seq) &&
             prev.latest_telemetry &&
@@ -212,19 +253,17 @@ export function useSimulation(
           ) {
             return prev;
           }
-          const sensors = data.sensors as SensorValues | undefined;
-          if (!sensors || typeof data.simulated_time !== "string") {
-            return prev;
-          }
           return {
             ...prev,
-            latest_telemetry: {
-              event_id: envelope.event_id,
-              sequence: Number.isFinite(seq) ? seq : 1,
-              simulated_time: data.simulated_time,
-              sensors,
-            },
+            latest_telemetry: incomingTelemetry,
           };
+        });
+        return;
+      }
+
+      setSimulation((prev) => {
+        if (!prev || envelope.simulation_id !== prev.simulation_id) {
+          return prev;
         }
 
         if (envelope.kind === "run_update") {
@@ -414,6 +453,9 @@ export function useSimulation(
       if (!isCurrent()) return null;
       setRetryableCommand(null);
       setSimulation(created);
+      setRecentTelemetry(
+        created.latest_telemetry ? [created.latest_telemetry] : [],
+      );
       onResetCreated?.(created);
       return created;
     } catch (err) {
@@ -431,10 +473,15 @@ export function useSimulation(
 
   return {
     simulation: simulation?.simulation_id === simulationId ? simulation : null,
+    recentTelemetry:
+      simulation?.simulation_id === simulationId
+        ? recentTelemetry
+        : EMPTY_TELEMETRY,
     loading,
     actionBusy,
     actionEventId,
     trackSoilAction,
+    cancelSoilAction,
     readingHighlights,
     error,
     retryableCommand,

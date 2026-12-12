@@ -56,6 +56,8 @@ class FertilizePayload(BaseModel):
     @model_validator(mode="after")
     def check_percentage_sum(self) -> FertilizePayload:
         total = self.n_percent + self.p2o5_percent + self.k2o_percent
+        if total <= 0.0:
+            raise ValueError("n_percent + p2o5_percent + k2o_percent must be > 0")
         if total > 100.0 + 1e-9:
             raise ValueError("n_percent + p2o5_percent + k2o_percent must be <= 100")
         return self

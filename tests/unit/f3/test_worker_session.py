@@ -162,6 +162,7 @@ async def test_worker_tick_respects_soil_profile_and_leaches_overflow(soil_type,
             "type": "IRRIGATE",
             "payload": {"water_liters": 10000},
         })
+        assert sink.telemetry[-1]["sensors"]["soil_moisture_percent"] == pytest.approx(saturation)
         assert sink.telemetry[-1]["sensors"]["nitrogen_mg_kg"] < 120
         session = manager.get_session(sim_id)
         assert session is not None

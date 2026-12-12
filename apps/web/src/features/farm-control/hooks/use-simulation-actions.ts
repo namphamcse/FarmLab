@@ -190,7 +190,9 @@ export function useSimulationActions({
         const message =
           apiError?.message ??
           "Không nhận được phản hồi khi gửi lệnh. Bạn có thể thử lại.";
-        const canRetry = !apiError || apiError.status === 503;
+        const canRetry =
+          !apiError ||
+          (apiError.status === 503 && apiError.code !== "WORKER_OFFLINE");
         const failed: ActionCommandRecord = {
           ...optimistic,
           status: "failed",

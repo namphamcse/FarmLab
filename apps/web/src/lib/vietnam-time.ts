@@ -12,8 +12,8 @@ const dateTimeFormatter = new Intl.DateTimeFormat("vi-VN", {
   hourCycle: "h23",
 });
 
-export function formatVietnamDateTime(value: string | null | undefined) {
-  const timestamp = Date.parse(value ?? "");
+export function formatVietnamDateTime(value: string | number | null | undefined) {
+  const timestamp = typeof value === "number" ? value : Date.parse(value ?? "");
   return Number.isFinite(timestamp) ? dateTimeFormatter.format(timestamp) : "—";
 }
 

@@ -33,8 +33,13 @@ export function getHistory(
   from: string,
   to: string,
   signal: AbortSignal,
+  options?: { limit?: number; newestReadingsFirst?: boolean },
 ) {
-  const params = new URLSearchParams({ limit: "20", offset: String(offset) });
+  const params = new URLSearchParams({
+    limit: String(options?.limit ?? 20),
+    offset: String(offset),
+  });
+  if (options?.newestReadingsFirst) params.set("newest_readings_first", "true");
   if (from) params.set("from", vietnamDateTimeLocalToUtc(from));
   if (to) params.set("to", vietnamDateTimeLocalToUtc(to));
   return apiRequest<History>(

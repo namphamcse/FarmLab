@@ -34,14 +34,16 @@ def _history_rows(db: Session, *, source: str, time_column: str, order: str, par
     ), params).mappings().all()
 
 
-def read_history(db: Session, params: dict):
+def read_history(db: Session, params: dict, *, newest_readings_first: bool = False):
     readings = _history_rows(
         db,
         source=(
             "SELECT s.*, e.sequence, e.received_at FROM sensor_readings s "
             "JOIN worker_events e USING (event_id)"
         ),
-        time_column="e.received_at", order="e.sequence", params=params,
+        time_column="e.received_at",
+        order="e.sequence DESC" if newest_readings_first else "e.sequence",
+        params=params,
     )
     commands = _history_rows(
         db,

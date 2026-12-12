@@ -105,7 +105,11 @@ export function validateFertilizeInput(
       return `Thành phần ${label} phải nằm trong khoảng 0–100%.`;
     }
   }
-  if (n_percent + p2o5_percent + k2o_percent > 100) {
+  const total = n_percent + p2o5_percent + k2o_percent;
+  if (total <= 0) {
+    return "Cần ít nhất một thành phần N, P₂O₅ hoặc K₂O lớn hơn 0%.";
+  }
+  if (total > 100) {
     return "Tổng tỷ lệ N + P₂O₅ + K₂O không được vượt quá 100%.";
   }
   return null;

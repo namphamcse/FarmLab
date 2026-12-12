@@ -67,10 +67,12 @@ def _apply_irrigate(
 
     added_mm = water_liters / area_m2
     total_mm = state.soil_water_mm + added_mm
+    profile = params.profile_for(config["soil"]["type"])
+    saturation_mm = params.soil_depth_mm * profile.saturation_percent / 100.0
 
-    if total_mm > params.soil_depth_mm:
-        immediate_overflow_mm = total_mm - params.soil_depth_mm
-        capped_water_mm = params.soil_depth_mm
+    if total_mm > saturation_mm:
+        immediate_overflow_mm = total_mm - saturation_mm
+        capped_water_mm = saturation_mm
         leached_nutrients = leach_nutrients(
             state.nutrients,
             soil_water_mm=capped_water_mm,

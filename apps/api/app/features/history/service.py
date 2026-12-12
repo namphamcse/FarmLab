@@ -19,6 +19,7 @@ SENSOR_FIELDS = (
 def get_history(
     db: Session, simulation_id: UUID, start: datetime | None, end: datetime | None,
     limit: int, offset: int,
+    *, newest_readings_first: bool = False,
 ) -> RunHistory:
     if start is not None and end is not None and start > end:
         raise HTTPException(422, ("INVALID_TIME_RANGE", "from must be before or equal to to"))
@@ -26,7 +27,7 @@ def get_history(
         raise HTTPException(404, ("SIMULATION_NOT_FOUND", "Simulation does not exist"))
     readings, commands = repository.read_history(db, {
         "id": simulation_id, "start": start, "end": end, "limit": limit, "offset": offset,
-    })
+    }, newest_readings_first=newest_readings_first)
     return RunHistory(
         simulation_id=simulation_id, limit=limit, offset=offset,
         sensor_readings=[

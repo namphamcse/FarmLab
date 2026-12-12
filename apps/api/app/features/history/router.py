@@ -34,5 +34,9 @@ def get_history(
     start: Annotated[AwareDatetime | None, Query(alias="from")] = None,
     end: Annotated[AwareDatetime | None, Query(alias="to")] = None,
     limit: Limit = 100, offset: Offset = 0,
+    newest_readings_first: bool = False,
 ) -> RunHistory:
-    return service.get_history(db, simulation_id, start, end, limit, offset)
+    return service.get_history(
+        db, simulation_id, start, end, limit, offset,
+        newest_readings_first=newest_readings_first,
+    )

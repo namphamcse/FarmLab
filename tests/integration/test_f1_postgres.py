@@ -97,6 +97,9 @@ def test_farm_persists_and_history_isolated_by_run(postgres):
     assert [item["sequence"] for item in body["sensor_readings"]] == [2]
     assert body["sensor_readings"][0]["sensors"]["soil_moisture_percent"] == 30
     assert [item["command_id"] for item in body["commands"]] == [str(cmd)]
+    newest = client.get(path, params={"newest_readings_first": True, "limit": 1})
+    assert newest.status_code == 200, newest.text
+    assert [item["sequence"] for item in newest.json()["sensor_readings"]] == [2]
     assert client.get(path, params={"limit": 1, "offset": 1}).json()["commands"] == []
     actions = client.get(f"/api/simulations/{run}/actions")
     assert actions.status_code == 200, actions.text

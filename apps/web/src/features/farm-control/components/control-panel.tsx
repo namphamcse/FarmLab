@@ -79,6 +79,7 @@ export function ControlPanel({
   pollIntervalMs,
   onCommandUpdated,
   onSoilActionSubmitted,
+  onSoilActionFailed,
 }: {
   farm: Pick<Farm, "status" | "weather">;
   onAction?: (
@@ -94,6 +95,7 @@ export function ControlPanel({
   pollIntervalMs?: number;
   onCommandUpdated?: (command: ActionCommandRecord) => void;
   onSoilActionSubmitted?: (commandId: string, type: SoilActionType) => void;
+  onSoilActionFailed?: (commandId: string) => void;
 }) {
   const [water, setWater] = useState("50");
   const [fertilizer, setFertilizer] = useState("5");
@@ -189,7 +191,13 @@ export function ControlPanel({
     }
     toastCommandId.current = request.command_id;
     const result = await dispatchCommand(request);
-    if (result && result.status === "applied") {
+    if (!result) {
+      if (request.type !== "CHANGE_WEATHER") {
+        onSoilActionFailed?.(request.command_id);
+      }
+      return;
+    }
+    if (result.status === "applied") {
       onAction?.(fallbackTitle, fallbackDetail, kind, weather);
     }
   }
@@ -258,6 +266,7 @@ export function ControlPanel({
   function weatherSelect(option: { key: Weather; text: string }) {
     setValidationError(null);
     if (!enabled) return;
+    if (option.key === weather && !pendingWeather) return;
     void submitBackendAction(
       {
         command_id: crypto.randomUUID(),
@@ -560,7 +569,11 @@ export function ControlPanel({
                         onClick={() => {
                           showSoilAction(command);
                           toastCommandId.current = command.command_id;
-                          void retryCommand(command);
+                          void retryCommand(command).then((result) => {
+                            if (!result && command.type !== "CHANGE_WEATHER") {
+                              onSoilActionFailed?.(command.command_id);
+                            }
+                          });
                         }}
                       >
                         Thử lại

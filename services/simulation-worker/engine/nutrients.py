@@ -37,7 +37,10 @@ def fertilizer_to_nutrients(
         if pct > 100.0:
             raise ValueError(f"{label} must be <= 100")
 
-    if n_pct + p2o5_pct + k2o_pct > 100.0 + 1e-9:
+    total_pct = n_pct + p2o5_pct + k2o_pct
+    if total_pct <= 0.0:
+        raise ValueError("Sum of n_percent, p2o5_percent, and k2o_percent must be > 0")
+    if total_pct > 100.0 + 1e-9:
         raise ValueError("Sum of n_percent, p2o5_percent, and k2o_percent must be <= 100")
 
     total_grams = mass_kg * 1000.0

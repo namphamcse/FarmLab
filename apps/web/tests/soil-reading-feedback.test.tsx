@@ -1,5 +1,5 @@
 import { act, renderHook } from "@testing-library/react";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { useSoilReadingFeedback } from "@/features/simulations/hooks/use-soil-reading-feedback";
 import type { LatestTelemetry } from "@/features/simulations/types";
 
@@ -64,4 +64,50 @@ it("highlights only changed readouts from a sample after a successful local soil
   expect(result.current.readingHighlights.nitrogen_mg_kg).toBe(
     "after-confirmation",
   );
+});
+
+it("clears tracked soil actions when cancelled or expired before confirmation", () => {
+  vi.useFakeTimers();
+  try {
+    const { result, rerender } = renderHook(
+      ({ telemetry }) => useSoilReadingFeedback("simulation", telemetry, 5000),
+      { initialProps: { telemetry: initial } },
+    );
+
+    act(() => {
+      result.current.trackSoilAction("cancelled-cmd", "IRRIGATE");
+      result.current.cancelSoilAction("cancelled-cmd");
+      result.current.finishSoilAction("cancelled-cmd", 11);
+    });
+    rerender({
+      telemetry: {
+        ...initial,
+        event_id: "after-cancel",
+        sequence: 12,
+        sensors: { ...initial.sensors, soil_moisture_percent: 38 },
+      },
+    });
+    expect(result.current.readingHighlights).toEqual({});
+
+    act(() => {
+      result.current.trackSoilAction("expired-cmd", "FERTILIZE");
+    });
+    act(() => {
+      vi.advanceTimersByTime(5001);
+    });
+    act(() => {
+      result.current.finishSoilAction("expired-cmd", 13);
+    });
+    rerender({
+      telemetry: {
+        ...initial,
+        event_id: "after-expiry",
+        sequence: 14,
+        sensors: { ...initial.sensors, nitrogen_mg_kg: 90 },
+      },
+    });
+    expect(result.current.readingHighlights).toEqual({});
+  } finally {
+    vi.useRealTimers();
+  }
 });

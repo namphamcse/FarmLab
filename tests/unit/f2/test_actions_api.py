@@ -252,6 +252,39 @@ def test_lifecycle_guards_and_validation_errors(api_harness):
     assert bad_npk.status_code == 422
     assert bad_npk.json()["error"]["code"] == "VALIDATION_ERROR"
 
+    # Sum of N + P2O5 + K2O == 0 -> 422 contract error
+    zero_npk = client.post(
+        f"/api/simulations/{sim_id}/actions",
+        json={
+            "command_id": str(uuid4()),
+            "type": "FERTILIZE",
+            "payload": {
+                "fertilizer_kg": 5,
+                "n_percent": 0,
+                "p2o5_percent": 0,
+                "k2o_percent": 0,
+            },
+        },
+    )
+    assert zero_npk.status_code == 422
+    assert zero_npk.json()["error"]["code"] == "VALIDATION_ERROR"
+
+    # Offline worker -> 503 WORKER_OFFLINE without persisting or publishing command
+    repo.set_worker_online("worker_01", False)
+    offline_cmd_id = uuid4()
+    offline_resp = client.post(
+        f"/api/simulations/{sim_id}/actions",
+        json={
+            "command_id": str(offline_cmd_id),
+            "type": "IRRIGATE",
+            "payload": {"water_liters": 25},
+        },
+    )
+    assert offline_resp.status_code == 503
+    assert offline_resp.json()["error"]["code"] == "WORKER_OFFLINE"
+    assert offline_cmd_id not in repo.commands
+    repo.set_worker_online("worker_01", True)
+
 
 def test_get_actions_paginates_and_filters_out_lifecycle_commands(api_harness):
     client, repo, _publisher, sim_id = api_harness

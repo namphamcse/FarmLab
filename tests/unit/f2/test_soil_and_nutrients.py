@@ -157,4 +157,36 @@ def test_fertilizer_validation_rejects_sum_over_100_or_invalid_numbers():
     with pytest.raises(ValueError):
         nutrients.fertilizer_to_nutrients(float("nan"), 16.0, 16.0, 8.0)
     with pytest.raises(ValueError):
+        nutrients.fertilizer_to_nutrients(5.0, 0.0, 0.0, 0.0)
+    with pytest.raises(ValueError):
         nutrients.fertilizer_to_nutrients(True, 16.0, 16.0, 8.0)  # type: ignore[arg-type]
+
+
+def test_sunny_midday_evapotranspiration_matches_realistic_daily_scale():
+    config = _make_config(soil_type="loam", initial_moisture_percent=32.0)
+    state = initialize_simulation_state(
+        config,
+        simulated_time=datetime(2026, 10, 24, 5, 0, tzinfo=UTC),
+    )
+    sunny_noon = _make_weather(
+        temperature_c=32.0,
+        air_humidity_percent=49.0,
+        light_lux=75_000.0,
+        wind_speed_m_s=2.0,
+    )
+    sunny_night = _make_weather(
+        temperature_c=21.0,
+        air_humidity_percent=58.0,
+        light_lux=0.0,
+        wind_speed_m_s=2.0,
+    )
+
+    noon_et_mm_h = compute_evapotranspiration_mm(
+        state.soil_water_mm, sunny_noon, 3600.0, config=config,
+    )
+    night_et_mm_h = compute_evapotranspiration_mm(
+        state.soil_water_mm, sunny_night, 3600.0, config=config,
+    )
+
+    assert 0.35 <= noon_et_mm_h <= 0.65
+    assert noon_et_mm_h > night_et_mm_h * 2.5

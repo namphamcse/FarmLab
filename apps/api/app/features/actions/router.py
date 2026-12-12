@@ -7,6 +7,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 
+from app.core.config import get_settings
 from app.core.database import get_session_factory
 from app.core.messaging import SharedCommandPublisher
 from .repository import SqlAlchemyActionRepository
@@ -15,7 +16,11 @@ from .service import ActionService
 
 
 def get_actions_service(request: Request) -> ActionService:
-    repository = SqlAlchemyActionRepository(get_session_factory())
+    settings = get_settings()
+    repository = SqlAlchemyActionRepository(
+        get_session_factory(),
+        offline_threshold_seconds=settings.worker_offline_threshold_seconds,
+    )
     publisher = SharedCommandPublisher(getattr(request.app.state, "command_publisher", None))
     return ActionService(repository=repository, publisher=publisher)
 
