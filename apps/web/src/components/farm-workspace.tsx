@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Toast, type ToastNotice } from "./toast";
 import { Icon, type IconName } from "./icon";
 import { Modal } from "./modal";
 import { FarmForm } from "@/features/farm-setup/components/farm-form";
@@ -59,7 +60,8 @@ export function FarmWorkspace({ demo = true }: { demo?: boolean }) {
     demo ? initialActivities : [],
   );
   const [form, setForm] = useState<"new" | Farm | null>(null);
-  const [toast, setToastState] = useState<{ message: string } | null>(null);
+  const [toast, setToastState] = useState<ToastNotice | null>(null);
+  const dismissToast = useCallback(() => setToastState(null), []);
   const sidebar = useRef<HTMLElement>(null);
   const pageTitle = useRef<HTMLHeadingElement>(null);
   function setToast(message: string) {
@@ -106,12 +108,6 @@ export function FarmWorkspace({ demo = true }: { demo?: boolean }) {
     );
     return () => controller.abort();
   }, [demo, loadAttempt]);
-
-  useEffect(() => {
-    if (!toast) return;
-    const timer = setTimeout(() => setToast(""), 4500);
-    return () => clearTimeout(timer);
-  }, [toast]);
 
   useEffect(() => {
     if (!mobileMenu) return;
@@ -866,17 +862,7 @@ export function FarmWorkspace({ demo = true }: { demo?: boolean }) {
           </footer>
         </main>
       </div>
-      {toast && (
-        <div className="toast" role="status">
-          <span>
-            <Icon name="check" size={18} />
-          </span>
-          {toast.message}
-          <button aria-label="Đóng thông báo" onClick={() => setToast("")}>
-            <Icon name="close" size={16} />
-          </button>
-        </div>
-      )}
+      {toast && <Toast notice={toast} onDismiss={dismissToast} />}
       {form && (
         <FarmForm
           demo={demo}

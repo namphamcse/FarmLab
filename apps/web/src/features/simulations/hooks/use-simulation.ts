@@ -33,6 +33,7 @@ export interface UseSimulationResult {
   simulation: SimulationDetail | null;
   loading: boolean;
   actionBusy: boolean;
+  actionEventId: string | null;
   error: string | null;
   retryableCommand: RetryableCommandState | null;
   connectionState: WsConnectionState;
@@ -52,6 +53,7 @@ export function useSimulation(
   const [simulation, setSimulation] = useState<SimulationDetail | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
   const [actionBusy, setActionBusy] = useState<boolean>(false);
+  const [actionEventId, setActionEventId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [retryableCommand, setRetryableCommand] =
     useState<RetryableCommandState | null>(null);
@@ -125,6 +127,7 @@ export function useSimulation(
     setSimulation(null);
     setError(null);
     setActionBusy(false);
+    setActionEventId(null);
     setRetryableCommand(null);
     if (!simulationId) {
       setLoading(false);
@@ -142,6 +145,10 @@ export function useSimulation(
     (envelope: RealtimeEnvelope) => {
       if (envelope.simulation_id !== activeId.current) return;
       const eventType = envelope.kind === "event" ? envelope.data.type : null;
+      if (eventType === "ACTION_APPLIED" || eventType === "ACTION_FAILED") {
+        setActionEventId(envelope.event_id);
+        return;
+      }
       if (
         envelope.kind === "run_update" ||
         eventType === "SIMULATION_STATUS_CHANGED" ||
@@ -400,6 +407,7 @@ export function useSimulation(
     simulation: simulation?.simulation_id === simulationId ? simulation : null,
     loading,
     actionBusy,
+    actionEventId,
     error,
     retryableCommand,
     connectionState,

@@ -179,6 +179,7 @@ export function SimulationLivePanel({
     simulation,
     loading,
     actionBusy,
+    actionEventId,
     error,
     retryableCommand,
     connectionState,
@@ -406,15 +407,18 @@ export function SimulationLivePanel({
           <div className="simulation-workbench-container">
             <div className="simulation-workbench">
               <section
-                className="simulation-stack simulation-actions"
-                aria-label="Tác động lên nông trại"
+                className="simulation-stack simulation-zone simulation-actions"
+                aria-labelledby={`${readingsId}-actions`}
               >
-                <div className="simulation-section-heading">
-                  <h2>Tác động lên nông trại</h2>
-                </div>
+                <header className="simulation-zone-heading">
+                  <Icon name="sliders" size={19} />
+                  <h2 id={`${readingsId}-actions`}>Điều khiển nông trại</h2>
+                </header>
                 <div className="panel simulation-reading-strip">
                   <div className="simulation-strip-heading">
-                    <strong>Số đo mới nhất</strong>
+                    <strong>
+                      <Icon name="chart" size={15} /> Số đo mới nhất
+                    </strong>
                     <a href={`#${readingsId}`}>Xem tất cả</a>
                   </div>
                   {telemetry ? (
@@ -442,18 +446,20 @@ export function SimulationLivePanel({
                     weather: simulation.farm_config.weather,
                   }}
                   simulationId={simulationId}
+                  actionEventId={actionEventId}
                   disabled={!canControl}
                 />
               </section>
               <section
-                className="simulation-stack simulation-readings"
+                className="simulation-stack simulation-zone simulation-readings"
                 id={readingsId}
-                aria-label="Số đo của phiên"
+                aria-labelledby={`${readingsId}-heading`}
               >
-                <div className="simulation-section-heading">
-                  <h2>Số đo của phiên</h2>
+                <header className="simulation-zone-heading">
+                  <Icon name="chart" size={19} />
+                  <h2 id={`${readingsId}-heading`}>Thông số mô phỏng</h2>
                   {!telemetry && <span>Chưa nhận được số đo</span>}
-                </div>
+                </header>
                 <div className="simulation-sensor-groups">
                   <SensorGroup
                     title="Môi trường"

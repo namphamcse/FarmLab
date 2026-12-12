@@ -1,7 +1,14 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import { Icon, type IconName } from "@/components/icon";
+import { Toast, type ToastNotice } from "@/components/toast";
 import { type Farm, type Weather, weatherLabels } from "@/lib/demo-data";
 import type { ActionTransport } from "../api";
 import { useSimulationActions } from "../hooks/use-simulation-actions";
@@ -14,6 +21,32 @@ import {
 } from "../types";
 
 const CUSTOM_RATIO = "custom";
+const weatherOptions = [
+  {
+    key: "sunny",
+    icon: "sun",
+    text: "Ngày nắng",
+    detail: "Ánh sáng mạnh, ít mưa",
+  },
+  {
+    key: "cloudy",
+    icon: "cloud",
+    text: "Nhiều mây",
+    detail: "Mát mẻ, ánh sáng dịu",
+  },
+  {
+    key: "rainy",
+    icon: "water",
+    text: "Mưa lớn",
+    detail: "Tăng lượng nước trong đất",
+  },
+  {
+    key: "storm",
+    icon: "wind",
+    text: "Giông bão",
+    detail: "Mưa lớn và gió mạnh",
+  },
+] satisfies { key: Weather; icon: IconName; text: string; detail: string }[];
 
 function formatCommandSummary(command: ActionCommandRecord): string {
   const payload = command.payload;
@@ -31,6 +64,7 @@ export function ControlPanel({
   farm,
   onAction,
   simulationId,
+  actionEventId,
   disabled = false,
   transport,
   pollIntervalMs,
@@ -44,6 +78,7 @@ export function ControlPanel({
     weather?: Weather,
   ) => void;
   simulationId?: string;
+  actionEventId?: string | null;
   disabled?: boolean;
   transport?: ActionTransport;
   pollIntervalMs?: number;
@@ -56,6 +91,27 @@ export function ControlPanel({
   const [customP, setCustomP] = useState("16");
   const [customK, setCustomK] = useState("8");
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastNotice | null>(null);
+  const toastCommandId = useRef<string | null>(null);
+  const dismissToast = useCallback(() => setToast(null), []);
+  const handleCommandUpdated = useCallback(
+    (command: ActionCommandRecord) => {
+      onCommandUpdated?.(command);
+      if (toastCommandId.current !== command.command_id) return;
+      const outcome =
+        command.status === "applied"
+          ? "success"
+          : command.status === "failed"
+            ? "error"
+            : "pending";
+      setToast({
+        tone: outcome,
+        message: formatCommandSummary(command),
+        detail: COMMAND_STATUS_LABELS[command.status],
+      });
+    },
+    [onCommandUpdated],
+  );
 
   const isConnected = Boolean(simulationId);
   const {
@@ -64,18 +120,35 @@ export function ControlPanel({
     errorMessage: apiError,
     dispatchCommand,
     retryCommand,
+    refresh,
   } = useSimulationActions({
     simulationId,
     transport,
     pollIntervalMs,
-    onCommandUpdated,
+    onCommandUpdated: handleCommandUpdated,
   });
 
+  useEffect(() => {
+    if (actionEventId) void refresh();
+  }, [actionEventId, refresh]);
+
   const enabled = farm.status === "running" && !disabled && !submitting;
-  const appliedWeather = commands.find(
-    (command) => command.type === "CHANGE_WEATHER" && command.status === "applied",
-  )?.payload.weather;
-  const weather = (appliedWeather as Weather | undefined) ?? farm.weather;
+  const weatherCommands = commands.filter(
+    (command) => command.type === "CHANGE_WEATHER",
+  );
+  const pendingWeather = weatherCommands.find(
+    ({ status }) => status === "pending_publish" || status === "queued",
+  );
+  const appliedWeather = weatherCommands
+    .filter(({ status }) => status === "applied")
+    .sort(
+      (first, second) =>
+        Date.parse(second.finished_at ?? second.created_at) -
+        Date.parse(first.finished_at ?? first.created_at),
+    )[0];
+  const weather =
+    ((pendingWeather ?? appliedWeather)?.payload.weather as
+      Weather | undefined) ?? farm.weather;
 
   async function submitBackendAction(
     request: CreateActionRequest,
@@ -88,6 +161,7 @@ export function ControlPanel({
       onAction?.(fallbackTitle, fallbackDetail, kind, weather);
       return;
     }
+    toastCommandId.current = request.command_id;
     const result = await dispatchCommand(request);
     if (result && result.status === "applied") {
       onAction?.(fallbackTitle, fallbackDetail, kind, weather);
@@ -173,14 +247,6 @@ export function ControlPanel({
 
   return (
     <div className="control-stack">
-      <div className="notice">
-        <Icon name="info" size={18} />
-        <span>
-          {isConnected
-            ? "Lệnh điều khiển được gửi qua API và chỉ xác nhận thành công sau khi Worker phản hồi."
-            : "Thao tác demo được ghi vào nhật ký. Các giá trị cảm biến mẫu không thay đổi."}
-        </span>
-      </div>
       {farm.status !== "running" && (
         <div className="notice warning">
           <Icon name="pause" size={18} />
@@ -193,189 +259,17 @@ export function ControlPanel({
           <span>{validationError ?? apiError}</span>
         </div>
       )}
-      <div className="control-grid">
-        <section className="panel control-card">
-          <span className="sensor-icon blue">
-            <Icon name="water" size={24} />
-          </span>
-          <h2>Tưới nước</h2>
-          <p className="muted">Bổ sung nước cho lớp đất mô phỏng.</p>
-          <form onSubmit={waterSubmit}>
-            <label>
-              Lượng nước (lít)
-              <div className="unit-input">
-                <input
-                  type="number"
-                  min="0.1"
-                  max="100000"
-                  step="0.1"
-                  required
-                  value={water}
-                  onChange={(e) => setWater(e.target.value)}
-                  disabled={!enabled}
-                />
-                <span>L</span>
-              </div>
-            </label>
-            <div className="amount-presets">
-              {[25, 50, 100].map((amount) => (
-                <button
-                  type="button"
-                  key={amount}
-                  className={Number(water) === amount ? "selected" : ""}
-                  onClick={() => setWater(String(amount))}
-                  disabled={!enabled}
-                >
-                  {amount} L
-                </button>
-              ))}
-            </div>
-            <button
-              type="submit"
-              className="button primary full"
-              disabled={!enabled}
-            >
-              <Icon name="water" size={17} />
-              Tưới nước
-            </button>
-          </form>
-        </section>
-        <section className="panel control-card">
-          <span className="sensor-icon purple">
-            <Icon name="leaf" size={24} />
-          </span>
-          <h2>Bón phân</h2>
-          <p className="muted">Thiết lập lượng phân và thành phần NPK.</p>
-          <form onSubmit={fertilizerSubmit}>
-            <div className="form-grid">
-              <label>
-                Khối lượng (kg)
-                <input
-                  type="number"
-                  min="0.1"
-                  max="10000"
-                  step="0.1"
-                  required
-                  value={fertilizer}
-                  onChange={(e) => setFertilizer(e.target.value)}
-                  disabled={!enabled}
-                />
-              </label>
-              <label>
-                Tỷ lệ N–P–K
-                <select
-                  value={ratio}
-                  onChange={(e) => setRatio(e.target.value)}
-                  disabled={!enabled}
-                >
-                  <option>16–16–8</option>
-                  <option>20–20–15</option>
-                  <option>15–15–15</option>
-                  <option value={CUSTOM_RATIO}>Tùy chỉnh (%)</option>
-                </select>
-              </label>
-            </div>
-            {ratio === CUSTOM_RATIO && (
-              <div className="form-grid">
-                <label>
-                  N (%)
-                  <input
-                    type="number"
-                    min="0"
-                    max="100"
-                    step="0.1"
-                    required
-                    value={customN}
-                    onChange={(e) => setCustomN(e.target.value)}
-                    disabled={!enabled}
-                  />
-                </label>
-                <label>
-                  P₂O₅ (%)
-                  <input
-                    type="number"
-                    min="0"
-                    max="100"
-                    step="0.1"
-                    required
-                    value={customP}
-                    onChange={(e) => setCustomP(e.target.value)}
-                    disabled={!enabled}
-                  />
-                </label>
-                <label>
-                  K₂O (%)
-                  <input
-                    type="number"
-                    min="0"
-                    max="100"
-                    step="0.1"
-                    required
-                    value={customK}
-                    onChange={(e) => setCustomK(e.target.value)}
-                    disabled={!enabled}
-                  />
-                </label>
-              </div>
-            )}
-            <p className="form-note">
-              Quy đổi dinh dưỡng (N–P₂O₅–K₂O) sẽ do mô hình đất xử lý. Tổng tỷ lệ ≤ 100%.
-            </p>
-            <button
-              type="submit"
-              className="button primary full"
-              disabled={!enabled}
-            >
-              <Icon name="leaf" size={17} />
-              Bón phân
-            </button>
-          </form>
-        </section>
-      </div>
       <section className="panel weather-panel">
         <div className="panel-heading">
-          <div>
-            <h2>Kịch bản thời tiết</h2>
-            <p className="muted">
-              Khám phá nông trại trong những điều kiện khác nhau.
-            </p>
-          </div>
-          <span className="tag">{weatherLabels[weather]}</span>
+          <h2>Kịch bản thời tiết</h2>
+          <span className="tag">
+            {weatherLabels[weather]}
+            {pendingWeather &&
+              ` · ${COMMAND_STATUS_LABELS[pendingWeather.status]}`}
+          </span>
         </div>
         <div className="weather-options">
-          {(
-            [
-              {
-                key: "sunny",
-                icon: "sun",
-                text: "Ngày nắng",
-                detail: "Ánh sáng mạnh, ít mưa",
-              },
-              {
-                key: "cloudy",
-                icon: "cloud",
-                text: "Nhiều mây",
-                detail: "Mát mẻ, ánh sáng dịu",
-              },
-              {
-                key: "rainy",
-                icon: "water",
-                text: "Mưa lớn",
-                detail: "Tăng lượng nước trong đất",
-              },
-              {
-                key: "storm",
-                icon: "wind",
-                text: "Giông bão",
-                detail: "Mưa lớn và gió mạnh",
-              },
-            ] as {
-              key: Weather;
-              icon: IconName;
-              text: string;
-              detail: string;
-            }[]
-          ).map((option) => (
+          {weatherOptions.map((option) => (
             <button
               type="button"
               key={option.key}
@@ -387,22 +281,190 @@ export function ControlPanel({
             >
               <Icon name={option.icon} size={28} />
               <strong>{option.text}</strong>
-              <span>{option.detail}</span>
               {weather === option.key && (
-                <Icon name="check" size={16} className="weather-check" />
+                <Icon
+                  name={pendingWeather ? "clock" : "check"}
+                  size={16}
+                  className="weather-check"
+                />
               )}
             </button>
           ))}
         </div>
       </section>
+      <div className="control-grid">
+        <form
+          className="panel control-card"
+          aria-label="Tưới nước"
+          onSubmit={waterSubmit}
+        >
+          <label>
+            Lượng nước (lít)
+            <div className="unit-input">
+              <input
+                type="number"
+                min="0.1"
+                max="100000"
+                step="0.1"
+                required
+                value={water}
+                onChange={(e) => setWater(e.target.value)}
+                disabled={!enabled}
+              />
+              <span>L</span>
+            </div>
+          </label>
+          <div className="amount-presets">
+            {[25, 50, 100].map((amount) => (
+              <button
+                type="button"
+                key={amount}
+                className={Number(water) === amount ? "selected" : ""}
+                onClick={() => setWater(String(amount))}
+                disabled={!enabled}
+              >
+                {amount} L
+              </button>
+            ))}
+          </div>
+          <button
+            type="submit"
+            className="button primary full"
+            disabled={!enabled}
+          >
+            <Icon name="water" size={17} />
+            Tưới nước
+          </button>
+        </form>
+        <form
+          className="panel control-card"
+          aria-label="Bón phân"
+          onSubmit={fertilizerSubmit}
+        >
+          <div className="form-grid">
+            <label>
+              Khối lượng (kg)
+              <input
+                type="number"
+                min="0.1"
+                max="10000"
+                step="0.1"
+                required
+                value={fertilizer}
+                onChange={(e) => setFertilizer(e.target.value)}
+                disabled={!enabled}
+              />
+            </label>
+            <label>
+              Tỷ lệ N–P–K
+              <select
+                value={ratio}
+                onChange={(e) => setRatio(e.target.value)}
+                disabled={!enabled}
+              >
+                <option>16–16–8</option>
+                <option>20–20–15</option>
+                <option>15–15–15</option>
+                <option value={CUSTOM_RATIO}>Tùy chỉnh (%)</option>
+              </select>
+            </label>
+          </div>
+          {ratio === CUSTOM_RATIO && (
+            <div className="form-grid">
+              <label>
+                N (%)
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="0.1"
+                  required
+                  value={customN}
+                  onChange={(e) => setCustomN(e.target.value)}
+                  disabled={!enabled}
+                />
+              </label>
+              <label>
+                P₂O₅ (%)
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="0.1"
+                  required
+                  value={customP}
+                  onChange={(e) => setCustomP(e.target.value)}
+                  disabled={!enabled}
+                />
+              </label>
+              <label>
+                K₂O (%)
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="0.1"
+                  required
+                  value={customK}
+                  onChange={(e) => setCustomK(e.target.value)}
+                  disabled={!enabled}
+                />
+              </label>
+            </div>
+          )}
+          <button
+            type="submit"
+            className="button primary full"
+            disabled={!enabled}
+          >
+            <Icon name="leaf" size={17} />
+            Bón phân
+          </button>
+        </form>
+      </div>
+      <details className="panel control-help">
+        <summary>Hướng dẫn thao tác</summary>
+        <div className="control-help-content">
+          <p>
+            <strong>Tưới nước.</strong> Lượng nước nhập được bổ sung vào lớp đất
+            mô phỏng.
+          </p>
+          <p>
+            <strong>Bón phân.</strong> Nhập khối lượng và tỷ lệ N–P₂O₅–K₂O trên
+            nhãn phân. Tổng ba tỷ lệ tối đa là 100%. Mô hình đất tự quy đổi sang
+            lượng N, P và K.
+          </p>
+          <p>
+            <strong>Đổi thời tiết.</strong> Chọn một kịch bản cho các bước mô
+            phỏng tiếp theo.
+          </p>
+          <ul>
+            {weatherOptions.map(({ key, text, detail }) => (
+              <li key={key}>
+                {text} · {detail}
+              </li>
+            ))}
+          </ul>
+          <p>
+            {isConnected
+              ? "Xem kết quả Worker trả về trong mục Trạng thái lệnh điều khiển."
+              : "Trong chế độ demo, thao tác chỉ được ghi vào nhật ký."}
+          </p>
+        </div>
+      </details>
       {isConnected && (
-        <section className="panel activity-panel" aria-label="Trạng thái lệnh điều khiển">
+        <section
+          className="panel activity-panel"
+          aria-label="Trạng thái lệnh điều khiển"
+        >
           <div className="panel-heading">
             <h2>Trạng thái lệnh điều khiển</h2>
             <span className="tag">{commands.length} lệnh</span>
           </div>
           {commands.length === 0 ? (
-            <p className="muted">Chưa có lệnh điều khiển nào được gửi trong phiên này.</p>
+            <p className="muted">
+              Chưa có lệnh điều khiển nào được gửi trong phiên này.
+            </p>
           ) : (
             <div>
               {commands.map((command) => (
@@ -431,25 +493,32 @@ export function ControlPanel({
                     <strong>{formatCommandSummary(command)}</strong>
                     <p>
                       {COMMAND_STATUS_LABELS[command.status]}
-                      {command.error_message ? ` · ${command.error_message}` : ""}
+                      {command.error_message
+                        ? ` · ${command.error_message}`
+                        : ""}
                     </p>
                   </div>
-                  {command.status === "failed" && command.failure_source === "publish" && (
-                    <button
-                      type="button"
-                      className="button secondary small-button"
-                      disabled={!enabled}
-                      onClick={() => void retryCommand(command)}
-                    >
-                      Thử lại
-                    </button>
-                  )}
+                  {command.status === "failed" &&
+                    command.failure_source === "publish" && (
+                      <button
+                        type="button"
+                        className="button secondary small-button"
+                        disabled={!enabled}
+                        onClick={() => {
+                          toastCommandId.current = command.command_id;
+                          void retryCommand(command);
+                        }}
+                      >
+                        Thử lại
+                      </button>
+                    )}
                 </div>
               ))}
             </div>
           )}
         </section>
       )}
+      {toast && <Toast notice={toast} onDismiss={dismissToast} corner />}
     </div>
   );
 }

@@ -68,9 +68,12 @@ it("starts a real farm session from the workspace and sends all three actions to
   await waitFor(() => expect(start.disabled).toBe(false));
   fireEvent.click(start);
   fireEvent.click(await screen.findByRole("button", { name: "Tưới nước" }));
-  await screen.findByText("Tưới 50 L");
+  const log = within(
+    screen.getByRole("region", { name: "Trạng thái lệnh điều khiển" }),
+  );
+  await log.findByText("Tưới 50 L");
   fireEvent.click(screen.getByRole("button", { name: "Bón phân" }));
-  await screen.findByText(/^Bón 5 kg/);
+  await log.findByText("Bón 5 kg (16-16-8)");
   const rain = screen.getByRole<HTMLButtonElement>("button", { name: /^Mưa lớn/ });
   await waitFor(() => expect(rain.disabled).toBe(false));
   fireEvent.click(rain);

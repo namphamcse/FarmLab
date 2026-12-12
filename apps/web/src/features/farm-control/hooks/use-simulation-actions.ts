@@ -1,7 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActionClientError, defaultActionTransport, type ActionTransport } from "../api";
+import {
+  ActionClientError,
+  defaultActionTransport,
+  type ActionTransport,
+} from "../api";
 import type { ActionCommandRecord, CreateActionRequest } from "../types";
 
 export interface UseSimulationActionsOptions {
@@ -9,6 +13,29 @@ export interface UseSimulationActionsOptions {
   transport?: ActionTransport;
   pollIntervalMs?: number;
   onCommandUpdated?: (command: ActionCommandRecord) => void;
+}
+
+function isWorkerOutcome(record: ActionCommandRecord | undefined) {
+  return (
+    record?.status === "applied" ||
+    (record?.status === "failed" &&
+      (record.failure_source === "worker" ||
+        record.failure_source === "worker_lost"))
+  );
+}
+
+function reconcileCommand(
+  record: ActionCommandRecord,
+  previous: ActionCommandRecord | undefined,
+) {
+  // A publish response or an older list request can arrive after the Worker result.
+  if (
+    previous &&
+    (isWorkerOutcome(previous) ||
+      (record.status === "pending_publish" && previous.status === "queued"))
+  )
+    return previous;
+  return record;
 }
 
 export function useSimulationActions({
@@ -20,31 +47,42 @@ export function useSimulationActions({
   const [commands, setCommands] = useState<ActionCommandRecord[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const pendingRequestsRef = useRef<Map<string, CreateActionRequest>>(new Map());
-  const prevStatusesRef = useRef<Map<string, string>>(new Map());
+  const pendingRequestsRef = useRef<Map<string, CreateActionRequest>>(
+    new Map(),
+  );
+  const knownCommands = useRef(new Map<string, ActionCommandRecord>());
   const epochRef = useRef(0);
 
-  const upsertCommand = useCallback(
+  const notifyCommand = useCallback(
     (record: ActionCommandRecord) => {
-      epochRef.current += 1;
-      setCommands((prev) => {
-        const idx = prev.findIndex((item) => item.command_id === record.command_id);
-        return idx === -1
-          ? [record, ...prev]
-          : prev.map((item, i) => (i === idx ? record : item));
-      });
-      const prevStatus = prevStatusesRef.current.get(record.command_id);
-      if (prevStatus !== record.status) {
-        prevStatusesRef.current.set(record.command_id, record.status);
-        onCommandUpdated?.(record);
-      }
+      const previous = knownCommands.current.get(record.command_id);
+      knownCommands.current.set(record.command_id, record);
+      if (previous?.status !== record.status) onCommandUpdated?.(record);
     },
     [onCommandUpdated],
   );
 
+  const upsertCommand = useCallback(
+    (record: ActionCommandRecord) => {
+      const previous = knownCommands.current.get(record.command_id);
+      if (previous && isWorkerOutcome(previous)) return previous;
+      setCommands((prev) => {
+        const idx = prev.findIndex(
+          (item) => item.command_id === record.command_id,
+        );
+        return idx === -1
+          ? [record, ...prev]
+          : prev.map((item, i) => (i === idx ? record : item));
+      });
+      notifyCommand(record);
+      return record;
+    },
+    [notifyCommand],
+  );
+
   const refresh = useCallback(async () => {
     if (!simulationId) return;
-    const startEpoch = epochRef.current;
+    const startEpoch = ++epochRef.current;
     try {
       const records: ActionCommandRecord[] = [];
       while (true) {
@@ -57,30 +95,32 @@ export function useSimulationActions({
         if (!result.items.length || records.length >= result.total) break;
       }
       // API returns ascending created_at; display newest first in the control panel.
-      const ordered = [...records].reverse();
+      const ordered = records
+        .map((record) =>
+          reconcileCommand(
+            record,
+            knownCommands.current.get(record.command_id),
+          ),
+        )
+        .reverse();
       setCommands((prev) => {
         const remoteIds = new Set(ordered.map((item) => item.command_id));
         const localUnsynced = prev.filter(
           (item) =>
             !remoteIds.has(item.command_id) &&
             (item.status === "pending_publish" ||
+              item.status === "queued" ||
               (item.status === "failed" && item.failure_source === "publish")),
         );
         return [...localUnsynced, ...ordered];
       });
-      for (const record of records) {
-        const prevStatus = prevStatusesRef.current.get(record.command_id);
-        if (prevStatus !== record.status) {
-          prevStatusesRef.current.set(record.command_id, record.status);
-          onCommandUpdated?.(record);
-        }
-      }
+      for (const record of ordered) notifyCommand(record);
     } catch (err) {
-      if (err instanceof ActionClientError) {
+      if (startEpoch === epochRef.current && err instanceof ActionClientError) {
         setErrorMessage(err.message);
       }
     }
-  }, [simulationId, transport, onCommandUpdated]);
+  }, [simulationId, transport, notifyCommand]);
 
   useEffect(() => {
     if (!simulationId) {
@@ -100,15 +140,24 @@ export function useSimulationActions({
 
   useEffect(() => {
     if (!simulationId || !hasPendingCommands || pollIntervalMs <= 0) return;
-    const timer = setInterval(() => {
-      void refresh();
-    }, pollIntervalMs);
-    return () => clearInterval(timer);
+    let cancelled = false;
+    let timer = setTimeout(poll, pollIntervalMs);
+    async function poll() {
+      await refresh();
+      if (!cancelled) timer = setTimeout(poll, pollIntervalMs);
+    }
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [simulationId, hasPendingCommands, pollIntervalMs, refresh]);
 
   const dispatchCommand = useCallback(
-    async (request: CreateActionRequest): Promise<ActionCommandRecord | null> => {
+    async (
+      request: CreateActionRequest,
+    ): Promise<ActionCommandRecord | null> => {
       if (!simulationId) return null;
+      epochRef.current += 1;
       setSubmitting(true);
       setErrorMessage(null);
       pendingRequestsRef.current.set(request.command_id, request);
@@ -128,39 +177,50 @@ export function useSimulationActions({
 
       try {
         const accepted = await transport.submitAction(simulationId, request);
-        upsertCommand(accepted);
-        return accepted;
+        return upsertCommand(
+          reconcileCommand(
+            accepted,
+            knownCommands.current.get(request.command_id),
+          ),
+        );
       } catch (err) {
-        if (err instanceof ActionClientError) {
-          setErrorMessage(err.message);
-          if (err.status === 503) {
-            upsertCommand({
-              ...optimistic,
-              status: "failed",
-              finished_at: new Date().toISOString(),
-              failure_source: "publish",
-              error_code: err.code,
-              error_message: err.message,
-            });
-          } else {
-            epochRef.current += 1;
-            setCommands((prev) =>
-              prev.filter((item) => item.command_id !== request.command_id),
-            );
-          }
+        const previous = knownCommands.current.get(request.command_id);
+        if (previous && isWorkerOutcome(previous)) return previous;
+        const apiError = err instanceof ActionClientError ? err : null;
+        const message =
+          apiError?.message ??
+          "Không nhận được phản hồi khi gửi lệnh. Bạn có thể thử lại.";
+        const canRetry = !apiError || apiError.status === 503;
+        const failed: ActionCommandRecord = {
+          ...optimistic,
+          status: "failed",
+          finished_at: new Date().toISOString(),
+          failure_source: canRetry ? "publish" : null,
+          error_code: apiError?.code ?? null,
+          error_message: message,
+        };
+        setErrorMessage(message);
+        if (canRetry) {
+          upsertCommand(failed);
         } else {
-          setErrorMessage("Không thể gửi lệnh điều khiển tới máy chủ.");
+          epochRef.current += 1;
+          setCommands((prev) =>
+            prev.filter((item) => item.command_id !== request.command_id),
+          );
+          notifyCommand(failed);
         }
         return null;
       } finally {
         setSubmitting(false);
       }
     },
-    [simulationId, transport, upsertCommand],
+    [simulationId, transport, upsertCommand, notifyCommand],
   );
 
   const retryCommand = useCallback(
-    async (command: ActionCommandRecord): Promise<ActionCommandRecord | null> => {
+    async (
+      command: ActionCommandRecord,
+    ): Promise<ActionCommandRecord | null> => {
       const cached = pendingRequestsRef.current.get(command.command_id);
       const request: CreateActionRequest =
         cached ??
