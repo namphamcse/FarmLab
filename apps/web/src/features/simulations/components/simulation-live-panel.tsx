@@ -6,6 +6,7 @@ import { ControlPanel } from "@/features/farm-control/components/control-panel";
 import { statusLabels, type RunStatus } from "@/lib/demo-data";
 import type { WsConnectionState } from "@/lib/websocket";
 import { useSimulation } from "../hooks/use-simulation";
+import type { ReadingHighlights } from "../hooks/use-soil-reading-feedback";
 import type { SensorValues, SimulationDetail } from "../types";
 
 const connectionLabels: Record<WsConnectionState, string> = {
@@ -133,14 +134,33 @@ function formatSimulatedTime(iso: string | undefined) {
   }).format(date);
 }
 
+function ReadingHighlight({
+  sensor,
+  eventId,
+}: {
+  sensor: keyof SensorValues;
+  eventId?: string;
+}) {
+  return eventId ? (
+    <span
+      key={eventId}
+      className="simulation-reading-highlight"
+      data-reading-highlight={sensor}
+      aria-hidden="true"
+    />
+  ) : null;
+}
+
 function SensorGroup({
   title,
   cards,
   values,
+  highlights,
 }: {
   title: string;
   cards: SensorCard[];
   values: SensorValues | undefined;
+  highlights: ReadingHighlights;
 }) {
   return (
     <section className="panel simulation-sensors">
@@ -153,6 +173,7 @@ function SensorGroup({
                 <Icon name={icon} size={16} />
               </span>
               {label}
+              <ReadingHighlight sensor={key} eventId={highlights[key]} />
             </dt>
             <dd>
               {formatReading(values?.[key], decimals)}
@@ -180,6 +201,8 @@ export function SimulationLivePanel({
     loading,
     actionBusy,
     actionEventId,
+    trackSoilAction,
+    readingHighlights,
     error,
     retryableCommand,
     connectionState,
@@ -425,7 +448,13 @@ export function SimulationLivePanel({
                     <dl>
                       {actionReadings.map(({ key, label, unit, decimals }) => (
                         <div key={key}>
-                          <dt>{label}</dt>
+                          <dt>
+                            {label}
+                            <ReadingHighlight
+                              sensor={key}
+                              eventId={readingHighlights[key]}
+                            />
+                          </dt>
                           <dd>
                             {formatReading(telemetry.sensors[key], decimals)}{" "}
                             <small>{unit}</small>
@@ -447,6 +476,7 @@ export function SimulationLivePanel({
                   }}
                   simulationId={simulationId}
                   actionEventId={actionEventId}
+                  onSoilActionSubmitted={trackSoilAction}
                   disabled={!canControl}
                 />
               </section>
@@ -465,11 +495,13 @@ export function SimulationLivePanel({
                     title="Môi trường"
                     cards={environmentSensors}
                     values={telemetry?.sensors}
+                    highlights={readingHighlights}
                   />
                   <SensorGroup
                     title="Dinh dưỡng đất"
                     cards={nutrientSensors}
                     values={telemetry?.sensors}
+                    highlights={readingHighlights}
                   />
                 </div>
               </section>

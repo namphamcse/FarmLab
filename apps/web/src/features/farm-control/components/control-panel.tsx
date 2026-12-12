@@ -18,7 +18,9 @@ import {
   validateFertilizeInput,
   type ActionCommandRecord,
   type CreateActionRequest,
+  type SoilActionType,
 } from "../types";
+import { SoilActionEffect } from "./soil-action-effect";
 import weatherStyles from "./weather-scene.module.css";
 
 const CUSTOM_RATIO = "custom";
@@ -76,6 +78,7 @@ export function ControlPanel({
   transport,
   pollIntervalMs,
   onCommandUpdated,
+  onSoilActionSubmitted,
 }: {
   farm: Pick<Farm, "status" | "weather">;
   onAction?: (
@@ -90,6 +93,7 @@ export function ControlPanel({
   transport?: ActionTransport;
   pollIntervalMs?: number;
   onCommandUpdated?: (command: ActionCommandRecord) => void;
+  onSoilActionSubmitted?: (commandId: string, type: SoilActionType) => void;
 }) {
   const [water, setWater] = useState("50");
   const [fertilizer, setFertilizer] = useState("5");
@@ -99,6 +103,8 @@ export function ControlPanel({
   const [customK, setCustomK] = useState("8");
   const [validationError, setValidationError] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastNotice | null>(null);
+  const [irrigationBursts, setIrrigationBursts] = useState(0);
+  const [fertilizerBursts, setFertilizerBursts] = useState(0);
   const toastCommandId = useRef<string | null>(null);
   const dismissToast = useCallback(() => setToast(null), []);
   const handleCommandUpdated = useCallback(
@@ -157,6 +163,18 @@ export function ControlPanel({
     ((pendingWeather ?? appliedWeather)?.payload.weather as
       Weather | undefined) ?? farm.weather;
 
+  function showSoilAction(
+    command: Pick<ActionCommandRecord, "command_id" | "type">,
+  ) {
+    if (command.type === "CHANGE_WEATHER") return;
+    if (command.type === "IRRIGATE") {
+      setIrrigationBursts((count) => count + 1);
+    } else {
+      setFertilizerBursts((count) => count + 1);
+    }
+    if (isConnected) onSoilActionSubmitted?.(command.command_id, command.type);
+  }
+
   async function submitBackendAction(
     request: CreateActionRequest,
     fallbackTitle: string,
@@ -164,6 +182,7 @@ export function ControlPanel({
     kind: "water" | "leaf" | "sun",
     weather?: Weather,
   ) {
+    showSoilAction(request);
     if (!isConnected) {
       onAction?.(fallbackTitle, fallbackDetail, kind, weather);
       return;
@@ -363,6 +382,9 @@ export function ControlPanel({
             <Icon name="water" size={17} />
             Tưới nước
           </button>
+          {irrigationBursts > 0 && (
+            <SoilActionEffect key={irrigationBursts} kind="water" />
+          )}
         </form>
         <form
           className="panel control-card"
@@ -448,6 +470,9 @@ export function ControlPanel({
             <Icon name="leaf" size={17} />
             Bón phân
           </button>
+          {fertilizerBursts > 0 && (
+            <SoilActionEffect key={fertilizerBursts} kind="fertilizer" />
+          )}
         </form>
       </div>
       <details className="panel control-help">
@@ -533,6 +558,7 @@ export function ControlPanel({
                         className="button secondary small-button"
                         disabled={!enabled}
                         onClick={() => {
+                          showSoilAction(command);
                           toastCommandId.current = command.command_id;
                           void retryCommand(command);
                         }}

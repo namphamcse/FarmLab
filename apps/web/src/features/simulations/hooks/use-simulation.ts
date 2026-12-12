@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { SoilActionType } from "@/features/farm-control/types";
 import type { WsConnectionState } from "@/lib/websocket";
 import {
   SimulationApiError,
@@ -20,6 +21,10 @@ import type {
   StopReason,
 } from "../types";
 import { useSimulationStream } from "./use-simulation-stream";
+import {
+  useSoilReadingFeedback,
+  type ReadingHighlights,
+} from "./use-soil-reading-feedback";
 
 export type LifecycleActionKind = "start" | "pause" | "resume" | "stop";
 
@@ -34,6 +39,8 @@ export interface UseSimulationResult {
   loading: boolean;
   actionBusy: boolean;
   actionEventId: string | null;
+  trackSoilAction: (commandId: string, type: SoilActionType) => void;
+  readingHighlights: ReadingHighlights;
   error: string | null;
   retryableCommand: RetryableCommandState | null;
   connectionState: WsConnectionState;
@@ -63,6 +70,13 @@ export function useSimulation(
   const snapshotRequest = useRef(0);
   const visibleSnapshotRequest = useRef(0);
   const hasSnapshot = useRef(false);
+  const { trackSoilAction, finishSoilAction, readingHighlights } =
+    useSoilReadingFeedback(
+      simulationId,
+      simulation?.simulation_id === simulationId
+        ? simulation?.latest_telemetry
+        : null,
+    );
 
   const fetchSnapshot = useCallback(
     async (signal?: AbortSignal, quiet = false) => {
@@ -146,6 +160,18 @@ export function useSimulation(
       if (envelope.simulation_id !== activeId.current) return;
       const eventType = envelope.kind === "event" ? envelope.data.type : null;
       if (eventType === "ACTION_APPLIED" || eventType === "ACTION_FAILED") {
+        const command = envelope.data.payload as {
+          command_id?: unknown;
+        } | null;
+        const sequence = envelope.data.sequence;
+        if (typeof command?.command_id === "string") {
+          finishSoilAction(
+            command.command_id,
+            eventType === "ACTION_APPLIED" && typeof sequence === "number"
+              ? sequence
+              : null,
+          );
+        }
         setActionEventId(envelope.event_id);
         return;
       }
@@ -284,7 +310,7 @@ export function useSimulation(
         return prev;
       });
     },
-    [fetchSnapshot],
+    [fetchSnapshot, finishSoilAction],
   );
 
   const handleConnected = useCallback(
@@ -408,6 +434,8 @@ export function useSimulation(
     loading,
     actionBusy,
     actionEventId,
+    trackSoilAction,
+    readingHighlights,
     error,
     retryableCommand,
     connectionState,

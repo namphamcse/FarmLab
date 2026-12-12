@@ -1,0 +1,127 @@
+.effect {
+  --wash: #6dcfed55;
+  --edge: #319fc4b8;
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.effect[data-soil-effect="fertilizer"] {
+  --wash: #a5d9935e;
+  --edge: #53945bc2;
+}
+
+.effect::before {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(
+    ellipse at 50% 100%,
+    var(--wash),
+    transparent 82%
+  );
+  box-shadow: inset 0 0 0 2px var(--edge);
+  content: "";
+  opacity: 0;
+  animation: wash 1s ease-out;
+}
+
+.particle,
+.ripple {
+  position: absolute;
+  opacity: 0;
+}
+
+.particle {
+  top: 12%;
+  width: 5px;
+  height: 9px;
+  border-radius: 65% 65% 70% 70%;
+  background: linear-gradient(#b5e9fc, #2f9ec7);
+  box-shadow: 0 0 4px #60bede64;
+  animation: shower 630ms ease-in both;
+}
+
+.particle:nth-child(even) {
+  top: 3%;
+  width: 4px;
+  height: 7px;
+}
+
+.ripple {
+  right: 12%;
+  bottom: 6px;
+  width: 60%;
+  height: 20px;
+  border: 2px solid #5ec5e4d9;
+  border-radius: 50%;
+  box-shadow: 0 0 7px #4fc9ec58;
+  animation: ripple 620ms ease-out 245ms both;
+}
+
+.ripple:last-child {
+  animation-delay: 375ms;
+}
+
+.effect[data-soil-effect="fertilizer"] .particle {
+  width: 7px;
+  height: 6px;
+  border-radius: 58% 42% 45% 55%;
+  background: linear-gradient(145deg, #ddba6e, #a2692a);
+  box-shadow: 0 1px 2px #69401f50;
+  animation-name: scatter;
+}
+
+.effect[data-soil-effect="fertilizer"] .particle:nth-child(even) {
+  width: 5px;
+  height: 4px;
+  background: linear-gradient(145deg, #c5c485, #777e45);
+  animation-duration: 740ms;
+}
+
+@keyframes wash {
+  18% {
+    opacity: 1;
+  }
+}
+
+@keyframes shower {
+  0% {
+    transform: translateY(-20px) rotate(-14deg);
+  }
+  23%,
+  60% {
+    opacity: 0.95;
+  }
+  100% {
+    transform: translate(14px, 105px) rotate(-14deg);
+  }
+}
+
+@keyframes ripple {
+  0% {
+    transform: scale(0.22);
+  }
+  24% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: scale(1.14);
+  }
+}
+
+@keyframes scatter {
+  0% {
+    transform: translate(-15px, -13px) rotate(-35deg);
+  }
+  22%,
+  68% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(8px, 82px) rotate(110deg);
+  }
+}

@@ -1312,6 +1312,8 @@ label {
   gap: 22px;
 }
 .control-card {
+  position: relative;
+  isolation: isolate;
   padding: 26px;
   display: flex;
   flex-direction: column;
@@ -2782,6 +2784,34 @@ td,
   border: 1px solid var(--line);
   border-radius: 8px;
   background: #f7faf8;
+}
+.simulation-sensor-card,
+.simulation-reading-strip dl > div {
+  position: relative;
+  isolation: isolate;
+}
+.simulation-reading-highlight {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border: 1px solid #7cb387;
+  border-radius: 7px;
+  background: #ddf1df;
+  pointer-events: none;
+  opacity: 0;
+  animation: simulation-reading-highlight 1.2s ease-out;
+}
+.simulation-reading-highlight[data-reading-highlight="soil_moisture_percent"] {
+  border-color: #67add2;
+  background: #dceff9;
+}
+.simulation-reading-strip .simulation-reading-highlight {
+  inset: -2px -3px;
+}
+@keyframes simulation-reading-highlight {
+  18% {
+    opacity: 1;
+  }
 }
 .simulation-sensor-card dt {
   display: flex;

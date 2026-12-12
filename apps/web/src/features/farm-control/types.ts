@@ -1,6 +1,7 @@
 import type { Weather } from "@/lib/demo-data";
 
 export type ActionType = "IRRIGATE" | "FERTILIZE" | "CHANGE_WEATHER";
+export type SoilActionType = Exclude<ActionType, "CHANGE_WEATHER">;
 
 export type CommandStatus = "pending_publish" | "queued" | "applied" | "failed";
 
