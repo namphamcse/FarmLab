@@ -1,6 +1,6 @@
-﻿"use client";
+"use client";
 
-import { useId } from "react";
+import { useId, type CSSProperties } from "react";
 import { Icon, type IconName } from "@/components/icon";
 import { ControlPanel } from "@/features/farm-control/components/control-panel";
 import { statusLabels, type RunStatus } from "@/lib/demo-data";
@@ -8,6 +8,11 @@ import type { WsConnectionState } from "@/lib/websocket";
 import { useSimulation } from "../hooks/use-simulation";
 import type { ReadingHighlights } from "../hooks/use-soil-reading-feedback";
 import type { SensorValues, SimulationDetail } from "../types";
+import {
+  getSensorMoodAttributes,
+  SensorTileBackdrop,
+} from "./simulation-readings-backdrop";
+import readingStyles from "./simulation-readings.module.css";
 
 const connectionLabels: Record<WsConnectionState, string> = {
   idle: "Chưa kết nối",
@@ -22,8 +27,10 @@ type SensorCard = {
   label: string;
   unit: string;
   icon: IconName;
-  color: string;
+  color: "blue" | "orange" | "green" | "purple";
   decimals: number;
+  max: number;
+  element?: "N" | "P" | "K";
 };
 
 const environmentSensors: SensorCard[] = [
@@ -34,6 +41,7 @@ const environmentSensors: SensorCard[] = [
     icon: "water",
     color: "blue",
     decimals: 1,
+    max: 100,
   },
   {
     key: "temperature_c",
@@ -42,6 +50,7 @@ const environmentSensors: SensorCard[] = [
     icon: "temp",
     color: "orange",
     decimals: 1,
+    max: 45,
   },
   {
     key: "air_humidity_percent",
@@ -50,6 +59,7 @@ const environmentSensors: SensorCard[] = [
     icon: "cloud",
     color: "blue",
     decimals: 1,
+    max: 100,
   },
   {
     key: "light_lux",
@@ -58,6 +68,7 @@ const environmentSensors: SensorCard[] = [
     icon: "sun",
     color: "orange",
     decimals: 0,
+    max: 80000,
   },
   {
     key: "rainfall_mm_h",
@@ -66,6 +77,7 @@ const environmentSensors: SensorCard[] = [
     icon: "water",
     color: "blue",
     decimals: 2,
+    max: 30,
   },
   {
     key: "wind_speed_m_s",
@@ -74,6 +86,7 @@ const environmentSensors: SensorCard[] = [
     icon: "wind",
     color: "green",
     decimals: 2,
+    max: 15,
   },
 ];
 
@@ -85,6 +98,8 @@ const nutrientSensors: SensorCard[] = [
     icon: "leaf",
     color: "green",
     decimals: 1,
+    max: 250,
+    element: "N",
   },
   {
     key: "phosphorus_mg_kg",
@@ -93,6 +108,8 @@ const nutrientSensors: SensorCard[] = [
     icon: "leaf",
     color: "purple",
     decimals: 1,
+    max: 120,
+    element: "P",
   },
   {
     key: "potassium_mg_kg",
@@ -101,6 +118,8 @@ const nutrientSensors: SensorCard[] = [
     icon: "leaf",
     color: "orange",
     decimals: 1,
+    max: 300,
+    element: "K",
   },
 ];
 
@@ -156,31 +175,74 @@ function SensorGroup({
   cards,
   values,
   highlights,
+  live = false,
+  running = false,
 }: {
   title: string;
   cards: SensorCard[];
   values: SensorValues | undefined;
   highlights: ReadingHighlights;
+  live?: boolean;
+  running?: boolean;
 }) {
   return (
-    <section className="panel simulation-sensors">
-      <h3>{title}</h3>
+    <section className={`panel simulation-sensors ${readingStyles.group}`}>
+      <div className={readingStyles.groupHead}>
+        <h3>{title}</h3>
+        {live && <span className={readingStyles.liveDot} aria-hidden="true" />}
+      </div>
       <dl className="simulation-sensor-grid">
-        {cards.map(({ key, label, unit, icon, color, decimals }) => (
-          <div className="simulation-sensor-card" key={key}>
-            <dt>
-              <span className={`sensor-icon ${color}`}>
-                <Icon name={icon} size={16} />
-              </span>
-              {label}
+        {cards.map(({ key, label, unit, icon, color, decimals, max, element }) => {
+          const value = values?.[key];
+          const pct =
+            value !== undefined && Number.isFinite(value)
+              ? Math.max(0, Math.min(100, (value / max) * 100))
+              : 0;
+          const moodAttrs = getSensorMoodAttributes(key, value);
+          return (
+            <div
+              key={key}
+              className={`simulation-sensor-card ${readingStyles.card}`}
+              data-sensor={key}
+              data-tone={color}
+              data-motion={running ? "running" : "paused"}
+              data-thermal={moodAttrs["data-thermal"]}
+              data-phase={moodAttrs["data-phase"]}
+              data-rain={moodAttrs["data-rain"]}
+              data-wind={moodAttrs["data-wind"]}
+              style={{ "--level": `${pct.toFixed(1)}%` } as CSSProperties}
+            >
+              <SensorTileBackdrop sensor={key} value={value} percent={pct} />
               <ReadingHighlight sensor={key} eventId={highlights[key]} />
-            </dt>
-            <dd>
-              {formatReading(values?.[key], decimals)}
-              <small>{unit}</small>
-            </dd>
-          </div>
-        ))}
+              <dt>
+                {element ? (
+                  <span
+                    className={readingStyles.elementTile}
+                    data-tone={color}
+                    aria-hidden="true"
+                  >
+                    {element}
+                  </span>
+                ) : (
+                  <span className={`sensor-icon ${color}`}>
+                    <Icon name={icon} size={16} />
+                  </span>
+                )}
+                {label}
+              </dt>
+              <dd>
+                {formatReading(value, decimals)}
+                <small>{unit}</small>
+              </dd>
+              <div className={readingStyles.bar} aria-hidden="true">
+                <div
+                  className={readingStyles.barFill}
+                  style={{ width: `${pct.toFixed(1)}%` }}
+                />
+              </div>
+            </div>
+          );
+        })}
       </dl>
     </section>
   );
@@ -496,12 +558,15 @@ export function SimulationLivePanel({
                     cards={environmentSensors}
                     values={telemetry?.sensors}
                     highlights={readingHighlights}
+                    live={status === "RUNNING" && connectionState === "connected"}
+                    running={status === "RUNNING"}
                   />
                   <SensorGroup
                     title="Dinh dưỡng đất"
                     cards={nutrientSensors}
                     values={telemetry?.sensors}
                     highlights={readingHighlights}
+                    running={status === "RUNNING"}
                   />
                 </div>
               </section>

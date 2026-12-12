@@ -1,0 +1,586 @@
+/* Living Ambient Sensor Tiles — clean 2x3 + 1x3 layout with bespoke,
+   low-contrast reactive micro-visuals inside each card. */
+
+.group.group {
+  padding: clamp(13px, 1.8vw, 17px);
+  border-color: #cbe0d4;
+  border-radius: 11px;
+  background: #f9fcfa;
+}
+
+.groupHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.groupHead h3 {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: #163d2e;
+}
+
+.liveDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #33ab68;
+  box-shadow: 0 0 0 3px #33ab682b;
+  animation: live-breathe 2.4s ease-in-out infinite;
+}
+
+/* --- Unified Card Shell --- */
+.card.card {
+  --card-hover: #bad7c7;
+  --bar-color: #69ab86;
+  --bar-track: #e8f1ec;
+  --level: 0%;
+  --motion: paused;
+
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+  padding: 11px 12px 12px;
+  overflow: hidden;
+  border: 1px solid #dfeae4;
+  border-radius: 10px;
+  background: #ffffff;
+  box-shadow: 0 1px 3px #123b2c0a;
+  transition:
+    border-color 200ms ease,
+    background-color 350ms ease,
+    box-shadow 200ms ease,
+    transform 180ms ease;
+}
+
+.card.card[data-motion="running"] {
+  --motion: running;
+}
+
+.card.card:hover {
+  border-color: var(--card-hover);
+  box-shadow: 0 5px 14px #123b2c12;
+  transform: translateY(-1px);
+}
+
+.card[data-tone="blue"] {
+  --card-hover: #a1cde3;
+  --bar-color: #4aa0c9;
+  --bar-track: #e4f1f7;
+}
+
+.card[data-tone="orange"] {
+  --card-hover: #e3c195;
+  --bar-color: #d9984c;
+  --bar-track: #f5ede1;
+}
+
+.card[data-tone="green"] {
+  --card-hover: #a8d4bc;
+  --bar-color: #5ca57d;
+  --bar-track: #e6f2eb;
+}
+
+.card[data-tone="purple"] {
+  --card-hover: #c6b7e2;
+  --bar-color: #9580bf;
+  --bar-track: #eee9f7;
+}
+
+/* Subtle twilight card tint when Ánh sáng is at night (0 lux) */
+.card.card[data-sensor="light_lux"][data-phase="night"] {
+  border-color: #d3dced;
+  background: linear-gradient(155deg, #f3f6fc 0%, #eef2fa 100%);
+  --bar-color: #6f84b4;
+  --bar-track: #dfe6f4;
+  --card-hover: #b2c1df;
+}
+
+.card :global(.simulation-reading-highlight) {
+  z-index: 0;
+  border-radius: 9px;
+}
+
+.card dt,
+.card dd,
+.bar {
+  position: relative;
+  z-index: 1;
+}
+
+.card dt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.8125rem;
+  font-weight: 650;
+  color: #214537;
+  text-shadow: 0 1px 5px #ffffffe6;
+}
+
+.card :global(.sensor-icon),
+.elementTile {
+  box-shadow:
+    0 0 0 1.5px #ffffffd9,
+    0 1px 3px #123b2c14;
+}
+
+.card dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 5px;
+  margin-top: 2px;
+  color: #0d3124;
+  font-size: clamp(1.18rem, 2vw, 1.54rem);
+  font-weight: 800;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 7px #fffffff0;
+}
+
+.card dd small {
+  color: #3f5d4f;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.elementTile {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  border-radius: 8px;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.elementTile[data-tone="green"] {
+  background: #e5f3eb;
+  color: #246845;
+}
+
+.elementTile[data-tone="purple"] {
+  background: #eee9f8;
+  color: #5b418e;
+}
+
+.elementTile[data-tone="orange"] {
+  background: #f9efe0;
+  color: #8f5e19;
+}
+
+.bar {
+  height: 3px;
+  margin-top: 2px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--bar-track);
+}
+
+.barFill {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--bar-color);
+  transition: width 450ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* --- Living Ambient Backdrops (z-index: 0, non-intrusive) --- */
+.backdrop {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.backdrop::after {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    152deg,
+    #ffffffd6 0%,
+    #ffffffa3 40%,
+    #ffffff30 74%,
+    transparent 100%
+  );
+  content: "";
+}
+
+.card[data-sensor="light_lux"][data-phase="night"] .backdrop::after {
+  background: linear-gradient(
+    152deg,
+    #f2f5fccf 0%,
+    #eef2fa94 42%,
+    #eef2fa24 76%,
+    transparent 100%
+  );
+}
+
+/* 1. Soil Moisture: translucent rising aqua wave kept cleanly below top label */
+.waterFill {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: calc(var(--level) * 0.58);
+  min-height: 8px;
+  max-height: 62%;
+  background: linear-gradient(180deg, #74c8eb24 0%, #3d9ec73b 100%);
+  transition: height 560ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.waterWave {
+  position: absolute;
+  top: -7px;
+  left: -20%;
+  width: 140%;
+  height: 11px;
+  color: #5eb9e04d;
+  animation: wave-glide 5.5s linear infinite var(--motion);
+}
+
+/* 2. Temperature: subtle shifting thermal glow + vertical mercury motif */
+.thermalGlow {
+  position: absolute;
+  right: -18px;
+  bottom: -22px;
+  width: 118px;
+  height: 118px;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--thermal-color, #f4b76a52), transparent 70%);
+  transition: background 450ms ease;
+}
+
+.card[data-thermal="cool"] .thermalGlow {
+  --thermal-color: #79c4e64a;
+}
+
+.card[data-thermal="mild"] .thermalGlow {
+  --thermal-color: #f4be6b52;
+}
+
+.card[data-thermal="hot"] .thermalGlow {
+  --thermal-color: #eb845460;
+}
+
+.thermoSvg {
+  position: absolute;
+  right: 10px;
+  bottom: 14px;
+  width: 18px;
+  height: 46px;
+  opacity: 0.42;
+}
+
+.thermoMercury {
+  transition:
+    y 480ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 480ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* 3. Air Humidity: soft drifting vapor mist puffs */
+.mistLayer {
+  position: absolute;
+  inset: 0;
+  opacity: var(--mist-alpha, 0.35);
+  transition: opacity 450ms ease;
+}
+
+.mistPuff {
+  position: absolute;
+  border-radius: 50%;
+  background: radial-gradient(circle, #89cce659, transparent 70%);
+  animation: mist-float 7s ease-in-out infinite alternate var(--motion);
+}
+
+.mistPuff:first-child {
+  top: -16px;
+  right: -12px;
+  width: 96px;
+  height: 66px;
+}
+
+.mistPuff:last-child {
+  right: 18px;
+  bottom: -18px;
+  width: 84px;
+  height: 56px;
+  animation-delay: -3.2s;
+  animation-duration: 8.5s;
+}
+
+/* 4. Light: glowing sun rays by day / serene crescent moon + stars by night */
+.sunOrb {
+  position: absolute;
+  top: -14px;
+  right: -10px;
+  width: 78px;
+  height: 78px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    #ffdf7888 0%,
+    #f9bd4a40 42%,
+    transparent 72%
+  );
+  opacity: var(--sun-alpha, 0.65);
+  transition: opacity 450ms ease;
+  animation: sun-pulse 4.8s ease-in-out infinite alternate var(--motion);
+}
+
+.sunRays {
+  position: absolute;
+  top: 4px;
+  right: 8px;
+  width: 34px;
+  height: 34px;
+  color: #e3a7325e;
+  animation: slow-spin 26s linear infinite var(--motion);
+}
+
+.nightSky {
+  position: absolute;
+  inset: 0;
+}
+
+.moonIcon {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  width: 24px;
+  height: 24px;
+  color: #6b80b370;
+}
+
+.star {
+  position: absolute;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: #7b90c485;
+  animation: twinkle 3.2s ease-in-out infinite alternate var(--motion);
+}
+
+.star:nth-child(2) {
+  top: 14px;
+  right: 44px;
+  animation-delay: -1.1s;
+}
+
+.star:nth-child(3) {
+  top: 32px;
+  right: 36px;
+  width: 2.5px;
+  height: 2.5px;
+  animation-delay: -2.2s;
+}
+
+.star:nth-child(4) {
+  top: 24px;
+  right: 54px;
+  width: 2px;
+  height: 2px;
+  animation-delay: -0.6s;
+}
+
+/* 5. Rainfall: delicate falling rain streaks when raining */
+.rainField {
+  position: absolute;
+  inset: 0 0 0 42%;
+  opacity: 0;
+  transform: skewX(12deg);
+  transition: opacity 350ms ease;
+}
+
+.card[data-rain="light"] .rainField {
+  opacity: 0.55;
+  --rain-speed: 820ms;
+}
+
+.card[data-rain="heavy"] .rainField {
+  opacity: 0.9;
+  --rain-speed: 460ms;
+}
+
+.rainDrop {
+  position: absolute;
+  width: 1.5px;
+  height: 15px;
+  border-radius: 999px;
+  background: linear-gradient(transparent, #3b96c98a);
+  animation: drop-fall var(--rain-speed, 760ms) linear infinite var(--motion);
+}
+
+.rainDrop:nth-child(even) {
+  height: 10px;
+  opacity: 0.65;
+  animation-duration: calc(var(--rain-speed, 760ms) * 1.32);
+}
+
+.rainWash {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 86% 18%, #77c0e433, transparent 62%);
+}
+
+/* 6. Wind: gliding wind-stream ribbons */
+.windSvg {
+  position: absolute;
+  right: 6px;
+  bottom: 14px;
+  width: 78px;
+  height: 44px;
+  color: #4aa3814f;
+  overflow: visible;
+}
+
+.windLine {
+  stroke-dasharray: 46 28;
+  animation: wind-flow var(--wind-speed, 4.4s) linear infinite var(--motion);
+}
+
+.windLine:nth-child(2) {
+  animation-delay: -1.4s;
+  animation-duration: calc(var(--wind-speed, 4.4s) * 0.82);
+}
+
+.windLine:nth-child(3) {
+  animation-delay: -2.6s;
+  animation-duration: calc(var(--wind-speed, 4.4s) * 1.15);
+}
+
+.card[data-wind="breezy"] .windSvg {
+  color: #3a9c7873;
+  --wind-speed: 2.8s;
+}
+
+.card[data-wind="strong"] .windSvg {
+  color: #298f6b94;
+  --wind-speed: 1.6s;
+}
+
+/* 7. Nutrients (N, P, K): subtle rising tinted botanical fill + faint mineral specks */
+.nutrientFill {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: calc(var(--level) * 0.52);
+  min-height: 6px;
+  max-height: 56%;
+  background: linear-gradient(180deg, var(--nut-top), var(--nut-bottom));
+  transition: height 520ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.card[data-tone="green"] .nutrientFill {
+  --nut-top: #74c29517;
+  --nut-bottom: #58a97c33;
+}
+
+.card[data-tone="purple"] .nutrientFill {
+  --nut-top: #a790d41a;
+  --nut-bottom: #8e74c236;
+}
+
+.card[data-tone="orange"] .nutrientFill {
+  --nut-top: #e8b3661a;
+  --nut-bottom: #d9994533;
+}
+
+.nutrientSpecks {
+  position: absolute;
+  right: 8px;
+  bottom: 10px;
+  width: 44px;
+  height: 36px;
+  opacity: 0.48;
+  background:
+    radial-gradient(2.2px 2.2px at 78% 72%, var(--bar-color) 99%, transparent),
+    radial-gradient(1.8px 1.8px at 56% 52%, var(--bar-color) 99%, transparent),
+    radial-gradient(2px 2px at 86% 36%, var(--bar-color) 99%, transparent),
+    radial-gradient(1.6px 1.6px at 34% 78%, var(--bar-color) 99%, transparent);
+}
+
+@keyframes live-breathe {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.65;
+    transform: scale(1.18);
+  }
+}
+
+@keyframes wave-glide {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(20px);
+  }
+}
+
+@keyframes mist-float {
+  from {
+    transform: translateX(-6px);
+  }
+  to {
+    transform: translateX(8px);
+  }
+}
+
+@keyframes sun-pulse {
+  from {
+    transform: scale(0.94);
+  }
+  to {
+    transform: scale(1.08);
+  }
+}
+
+@keyframes slow-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes twinkle {
+  from {
+    opacity: 0.35;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes drop-fall {
+  from {
+    transform: translateY(-28px);
+  }
+  to {
+    transform: translateY(88px);
+  }
+}
+
+@keyframes wind-flow {
+  from {
+    stroke-dashoffset: 74;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
