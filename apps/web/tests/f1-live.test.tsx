@@ -90,10 +90,14 @@ it("opens the current session of the farm clicked in the list", async () => {
     weather: "sunny",
     soil: { type: "loam", initial_moisture_percent: 30 },
     simulation: { speed_multiplier: 60, random_seed: 42 },
+    open_run: { status: "RUNNING", worker_id: "worker_01", has_pending_command: false },
   };
-  const other = { ...farm, id: "farm-a", name: "Farm A" };
+  const other = {
+    ...farm, id: "farm-a", name: "Farm A",
+    open_run: { status: "READY", worker_id: "worker_02", has_pending_command: true },
+  };
   const open = "5d04a714-d2f3-4989-b414-a6eafb7bb240";
-  const date = "2026-10-24T12:00:00Z";
+  const date = "2026-10-24T18:30:00Z";
   const fetcher = vi.fn(async (url: string) => {
     switch (new URL(url).pathname) {
       case "/api/farms":
@@ -117,11 +121,20 @@ it("opens the current session of the farm clicked in the list", async () => {
   vi.stubGlobal("fetch", fetcher);
   render(<FarmWorkspace demo={false} />);
 
-  fireEvent.click(await screen.findByRole("button", { name: farm.name }));
+  const farmButton = await screen.findByRole("button", { name: farm.name });
+  const farmCard = within(farmButton.closest("article")!);
+  expect(farmCard.getByText("Đang chạy")).toBeDefined();
+  expect(farmCard.getByText("worker_01")).toBeDefined();
+  expect(farmCard.getByRole<HTMLButtonElement>("button", { name: "Chỉnh sửa Vườn rau" }).disabled).toBe(true);
+  expect(screen.getByText("Đang chờ lệnh")).toBeDefined();
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Chỉnh sửa Farm A" }).disabled).toBe(true);
+  fireEvent.click(farmButton);
   const session = await screen.findByRole("region", { name: "Phiên mô phỏng" });
   expect(screen.getByLabelText<HTMLSelectElement>("Chọn nông trại").value).toBe(farm.id);
   expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "Phiên mô phỏng" }).value).toBe(open);
   expect(within(session).getByText("Đang chạy")).toBeDefined();
+  expect(within(session).getByText(/01:30:00.*25\/10\/2026/)).toBeDefined();
+  expect(within(session).getByText("UTC+7")).toBeDefined();
   expect(within(session).getByRole("button", { name: "Tạm dừng" })).toBeDefined();
   expect(fetcher.mock.calls.some(([url]) => url.includes(other.id + "/simulations"))).toBe(false);
 });
@@ -219,7 +232,15 @@ it("retries history loading and sends the history time filter to the API", async
     }
     return Response.json({
       simulation_id: "run-a",
-      sensor_readings: [],
+      sensor_readings: [
+        {
+          event_id: "reading-a",
+          sequence: 1,
+          simulated_time: "2026-10-24T18:30:00Z",
+          received_at: "2026-10-24T05:30:00Z",
+          sensors: {},
+        },
+      ],
       commands: [
         {
           command_id: "command-a",
@@ -236,17 +257,26 @@ it("retries history loading and sends the history time filter to the API", async
     await screen.findByRole("button", { name: "Thử lại lịch sử" }),
   );
   await screen.findByText("IRRIGATE");
-  fireEvent.change(screen.getByLabelText("Từ (giờ nhận dữ liệu)"), {
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByText(/01:30:00.*25\/10\/2026/)).toBeDefined();
+  expect(screen.getByText(/20:00:00.*24\/10\/2026/)).toBeDefined();
+  fireEvent.change(screen.getByLabelText("Từ (giờ nhận dữ liệu, UTC+7)"), {
+    target: { value: "2026-10-24T02:00" },
+  });
+  fireEvent.change(screen.getByLabelText("Đến (UTC+7)"), {
     target: { value: "2026-10-24T12:00" },
   });
   fireEvent.click(screen.getByRole("button", { name: "Lọc" }));
   await waitFor(() =>
     expect(
-      fetcher.mock.calls.some(
-        ([url]) =>
-          url.includes("/run-a/history?") &&
-          new URL(url).searchParams.has("from"),
-      ),
+      fetcher.mock.calls.some(([url]) => {
+        const { pathname, searchParams } = new URL(url);
+        return (
+          pathname.endsWith("/run-a/history") &&
+          searchParams.get("from") === "2026-10-23T19:00:00.000Z" &&
+          searchParams.get("to") === "2026-10-24T05:00:00.000Z"
+        );
+      }),
     ).toBe(true),
   );
 });

@@ -119,9 +119,9 @@
   align-items: center;
   gap: 8px;
   font-size: 0.8125rem;
-  font-weight: 650;
-  color: #214537;
-  text-shadow: 0 1px 5px #ffffffe6;
+  font-weight: 500;
+  color: #355748;
+  text-shadow: 0 1px 4px #ffffffd9;
 }
 
 .card :global(.sensor-icon),
@@ -137,18 +137,18 @@
   align-items: baseline;
   column-gap: 5px;
   margin-top: 2px;
-  color: #0d3124;
-  font-size: clamp(1.18rem, 2vw, 1.54rem);
-  font-weight: 800;
+  color: #193f30;
+  font-size: clamp(1.15rem, 2vw, 1.5rem);
+  font-weight: 600;
   line-height: 1.15;
   font-variant-numeric: tabular-nums;
-  text-shadow: 0 1px 7px #fffffff0;
+  text-shadow: 0 1px 6px #ffffffe6;
 }
 
 .card dd small {
-  color: #3f5d4f;
+  color: #536e61;
   font-size: 0.75rem;
-  font-weight: 600;
+  font-weight: 400;
 }
 
 .elementTile {

@@ -9,8 +9,16 @@ type FarmConfig = {
   simulation: { speed_multiplier: number; random_seed: number };
 };
 
-type FarmResponse = FarmConfig & { id: string };
+type FarmResponse = FarmConfig & {
+  id: string;
+  open_run?: {
+    status: "READY" | "RUNNING" | "PAUSED";
+    worker_id: string | null;
+    has_pending_command: boolean;
+  } | null;
+};
 type FarmPage = { items: FarmResponse[]; total: number };
+const runStatuses = { READY: "ready", RUNNING: "running", PAUSED: "paused" } as const;
 
 function toFarm(row: FarmResponse): Farm {
   return {
@@ -23,8 +31,9 @@ function toFarm(row: FarmResponse): Farm {
     weather: row.weather,
     speed: row.simulation.speed_multiplier,
     seed: row.simulation.random_seed,
-    status: "ready",
-    worker: null,
+    status: row.open_run ? runStatuses[row.open_run.status] : "ready",
+    worker: row.open_run?.worker_id ?? null,
+    hasPendingCommand: row.open_run?.has_pending_command ?? false,
   };
 }
 

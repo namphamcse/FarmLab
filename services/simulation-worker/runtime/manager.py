@@ -8,14 +8,11 @@ import uuid
 from datetime import datetime, timedelta
 from typing import Any
 
+from config.parameters import DEFAULT_SOIL_PROFILES
+from engine.actions import VALID_WEATHER_PRESETS
 from engine.core import FarmConfig
 from farmlab_shared.messaging import utc_now_iso
-from runtime.engine_adapter import (
-    VALID_SOIL_TYPES,
-    VALID_WEATHER_PRESETS,
-    EngineAdapter,
-    MockEngine,
-)
+from runtime.engine_adapter import EngineAdapter, PhysicsEngineAdapter
 from runtime.session import SessionEventSink, SimulationSession
 
 logger = logging.getLogger(__name__)
@@ -44,7 +41,7 @@ def _validate_farm_config(raw: Any) -> FarmConfig:
         raise ValueError("farm_config.name must be a non-blank string.")
 
     weather = raw.get("weather")
-    if weather not in VALID_WEATHER_PRESETS:
+    if not isinstance(weather, str) or weather not in VALID_WEATHER_PRESETS:
         raise ValueError(f"Unsupported weather preset: {weather!r}.")
 
     area = raw.get("area_m2")
@@ -60,7 +57,7 @@ def _validate_farm_config(raw: Any) -> FarmConfig:
     if not isinstance(soil, dict):
         raise ValueError("farm_config.soil must be an object.")
     soil_type = soil.get("type")
-    if soil_type not in VALID_SOIL_TYPES:
+    if not isinstance(soil_type, str) or soil_type not in DEFAULT_SOIL_PROFILES:
         raise ValueError(f"Unsupported soil.type: {soil_type!r}.")
     moisture = soil.get("initial_moisture_percent")
     if (
@@ -109,7 +106,7 @@ class SimulationManager:
     ) -> None:
         self._worker_id = worker_id
         self._sink = sink
-        self._engine: EngineAdapter = engine or MockEngine()
+        self._engine: EngineAdapter = engine if engine is not None else PhysicsEngineAdapter()
         self._tick_interval_seconds = tick_interval_seconds
         self._auto_tick = auto_tick
         self._sessions: dict[str, SimulationSession] = {}

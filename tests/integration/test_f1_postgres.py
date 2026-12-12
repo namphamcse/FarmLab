@@ -86,6 +86,9 @@ def test_farm_persists_and_history_isolated_by_run(postgres):
         """), {"id": cmd, "run": run})
 
     assert client.patch(f"/api/farms/{farm_id}", json={"name": "Blocked"}).status_code == 409
+    assert client.get("/api/farms").json()["items"][0]["open_run"] == {
+        "status": "PAUSED", "worker_id": "worker_01", "has_pending_command": False,
+    }
     assert client.get(f"/api/farms/{farm_id}/simulations").json()["total"] == 2
     path = f"/api/simulations/{run}/history"
     filtered = client.get(path, params={"from": "2026-10-24T12:30:00Z"})

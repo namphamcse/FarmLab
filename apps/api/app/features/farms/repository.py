@@ -2,8 +2,10 @@
 
 from uuid import UUID
 
-from sqlalchemy import func, select, text
+from sqlalchemy import and_, func, select, text
 from sqlalchemy.orm import Session
+
+from farmlab_shared.db.models.runs import SimulationRun
 
 from .models import Farm
 
@@ -15,9 +17,22 @@ def get_farm(session: Session, farm_id: UUID, *, lock: bool = False) -> Farm | N
     return session.scalar(query)
 
 
-def list_farms(session: Session, limit: int, offset: int) -> tuple[list[Farm], int]:
-    query = select(Farm).order_by(Farm.created_at, Farm.id).limit(limit).offset(offset)
-    return list(session.scalars(query)), session.scalar(select(func.count()).select_from(Farm)) or 0
+def list_farms(
+    session: Session, limit: int, offset: int,
+) -> tuple[list[tuple[Farm, SimulationRun | None]], int]:
+    query = (
+        select(Farm, SimulationRun)
+        .outerjoin(SimulationRun, and_(
+            SimulationRun.farm_id == Farm.id,
+            SimulationRun.status != "STOPPED",
+        ))
+        .order_by(Farm.created_at, Farm.id)
+        .limit(limit)
+        .offset(offset)
+    )
+    rows = [(farm, run) for farm, run in session.execute(query)]
+    total = session.scalar(select(func.count()).select_from(Farm)) or 0
+    return rows, total
 
 
 def has_active_run(session: Session, farm_id: UUID) -> bool:

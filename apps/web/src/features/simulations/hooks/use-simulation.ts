@@ -337,7 +337,7 @@ export function useSimulation(
     };
     timer = setTimeout(poll, 2000);
     return () => {
-      clearInterval(timer);
+      clearTimeout(timer);
       controller.abort();
     };
   }, [pendingCommandId, fetchSnapshot]);

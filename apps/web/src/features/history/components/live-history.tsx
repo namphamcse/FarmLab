@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import type { Farm } from "@/lib/demo-data";
+import { formatVietnamDateTime, VIETNAM_TIME_LABEL } from "@/lib/vietnam-time";
 import { getHistory, getRuns, type History, type RunPage } from "../api";
 
 const columns = [
@@ -15,12 +16,6 @@ const columns = [
   ["phosphorus_mg_kg", "P (mg/kg)"],
   ["potassium_mg_kg", "K (mg/kg)"],
 ] as const;
-const date = (value: string, utc = false) =>
-  new Date(value).toLocaleString(
-    "vi-VN",
-    utc ? { timeZone: "UTC" } : undefined,
-  );
-
 export function LiveHistory({
   farms,
   selectedId,
@@ -48,6 +43,7 @@ export function LiveHistory({
       (page) => {
         if (controller.signal.aborted) return;
         setRuns(page);
+        setRunError("");
         setRunId(page.items[0]?.id ?? "");
       },
       (error: Error) => {
@@ -62,7 +58,9 @@ export function LiveHistory({
     const controller = new AbortController();
     getHistory(runId, offset, from, to, controller.signal).then(
       (data) => {
-        if (!controller.signal.aborted) setHistory(data);
+        if (controller.signal.aborted) return;
+        setHistory(data);
+        setHistoryError("");
       },
       (error: Error) => {
         if (!controller.signal.aborted) setHistoryError(error.message);
@@ -134,7 +132,8 @@ export function LiveHistory({
             >
               {runs.items.map((run) => (
                 <option key={run.id} value={run.id}>
-                  {date(run.created_at)} · {run.status} · {run.id.slice(0, 8)}
+                  {formatVietnamDateTime(run.created_at)} · {run.status} ·{" "}
+                  {run.id.slice(0, 8)}
                 </option>
               ))}
             </select>
@@ -179,13 +178,16 @@ export function LiveHistory({
       )}
       {runId && (
         <>
+          <p className="muted">
+            Bộ lọc dùng giờ nhận số đo và giờ tạo lệnh ({VIETNAM_TIME_LABEL}).
+          </p>
           <form className="table-toolbar" onSubmit={applyFilter}>
             <label>
-              Từ (giờ nhận dữ liệu)
+              Từ (giờ nhận dữ liệu, {VIETNAM_TIME_LABEL})
               <input name="from" type="datetime-local" />
             </label>
             <label>
-              Đến
+              Đến ({VIETNAM_TIME_LABEL})
               <input name="to" type="datetime-local" />
             </label>
             <button className="button secondary" type="submit">
@@ -232,7 +234,7 @@ export function LiveHistory({
                     <thead>
                       <tr>
                         <th>Thứ tự</th>
-                        <th>Giờ mô phỏng (UTC)</th>
+                        <th>Giờ mô phỏng ({VIETNAM_TIME_LABEL})</th>
                         {columns.map(([key, label]) => (
                           <th key={key}>{label}</th>
                         ))}
@@ -242,7 +244,7 @@ export function LiveHistory({
                       {history.sensor_readings.map((reading) => (
                         <tr key={reading.event_id}>
                           <td>{reading.sequence}</td>
-                          <td>{date(reading.simulated_time, true)}</td>
+                          <td>{formatVietnamDateTime(reading.simulated_time)}</td>
                           {columns.map(([key]) => (
                             <td key={key}>
                               {reading.sensors[key]?.toLocaleString("vi-VN") ??
@@ -265,7 +267,7 @@ export function LiveHistory({
                       <tr>
                         <th>Lệnh</th>
                         <th>Trạng thái</th>
-                        <th>Thời điểm tạo</th>
+                        <th>Thời điểm tạo ({VIETNAM_TIME_LABEL})</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -273,7 +275,7 @@ export function LiveHistory({
                         <tr key={command.command_id}>
                           <td>{command.type}</td>
                           <td>{command.status}</td>
-                          <td>{date(command.created_at)}</td>
+                          <td>{formatVietnamDateTime(command.created_at)}</td>
                         </tr>
                       ))}
                     </tbody>

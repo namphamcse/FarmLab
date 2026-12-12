@@ -16,6 +16,7 @@ import { FarmSimulationControls } from "@/features/simulations/components/farm-s
 import {
   initialFarms,
   initialActivities,
+  isFarmEditLocked,
   soilLabels,
   statusLabels,
   weatherLabels,
@@ -25,6 +26,7 @@ import {
   type View,
   type Weather,
 } from "@/lib/demo-data";
+import { VIETNAM_TIME_ZONE } from "@/lib/vietnam-time";
 
 const navigation: { id: View; label: string; icon: IconName }[] = [
   { id: "overview", label: "Tổng quan", icon: "grid" },
@@ -82,7 +84,8 @@ export function FarmWorkspace({ demo = true }: { demo?: boolean }) {
   const farmActivities = activities.filter(
     (activity) => activity.farmId === farm?.id,
   );
-  const title = navigation.find((item) => item.id === view)!.label;
+  const currentPage = navigation.find((item) => item.id === view)!;
+  const title = currentPage.label;
   const filteredFarms = farms.filter(
     (item) =>
       item.name
@@ -92,22 +95,36 @@ export function FarmWorkspace({ demo = true }: { demo?: boolean }) {
   );
 
   useEffect(() => {
-    if (demo) return;
+    if (demo || form) return;
     const controller = new AbortController();
-    loadFarms(controller.signal).then(
-      (items) => {
+    let timer: ReturnType<typeof setTimeout>;
+    let first = true;
+    async function syncFarms() {
+      try {
+        const items = await loadFarms(controller.signal);
         if (controller.signal.aborted) return;
         setFarms(items);
-        setLoadingFarms(false);
-      },
-      (error: Error) => {
-        if (controller.signal.aborted) return;
-        setFarmError(error.message);
-        setLoadingFarms(false);
-      },
-    );
-    return () => controller.abort();
-  }, [demo, loadAttempt]);
+        setFarmError("");
+      } catch (error) {
+        if (!controller.signal.aborted && first && error instanceof Error) {
+          setFarmError(error.message);
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoadingFarms(false);
+          first = false;
+          if (view === "farms" || view === "overview") {
+            timer = setTimeout(syncFarms, 5000);
+          }
+        }
+      }
+    }
+    void syncFarms();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [demo, form, loadAttempt, view]);
 
   useEffect(() => {
     if (!mobileMenu) return;
@@ -169,7 +186,7 @@ export function FarmWorkspace({ demo = true }: { demo?: boolean }) {
         time: new Date().toLocaleTimeString("vi-VN", {
           hour: "2-digit",
           minute: "2-digit",
-          timeZone: "Asia/Ho_Chi_Minh",
+          timeZone: VIETNAM_TIME_ZONE,
         }),
       },
       ...items,
@@ -278,7 +295,9 @@ export function FarmWorkspace({ demo = true }: { demo?: boolean }) {
               aria-current={view === item.id ? "page" : undefined}
               onClick={() => navigate(item.id)}
             >
-              <Icon name={item.icon} size={19} />
+              <span className="nav-icon">
+                <Icon name={item.icon} size={17} />
+              </span>
               <span>{item.label}</span>
               {item.id === "farms" && (
                 <span className="nav-count">{farms.length}</span>
@@ -300,20 +319,19 @@ export function FarmWorkspace({ demo = true }: { demo?: boolean }) {
               </button>
             </div>
           )}
-          <div className="sidebar-status">
-            <span className="status-dot" />
-            <span>
-              {demo ? "Chế độ giao diện demo" : "Kết nối PostgreSQL qua API"}
-            </span>
-            <span className="version">v0.1</span>
-          </div>
+          {demo && (
+            <div className="sidebar-status">
+              <span className="status-dot" />
+              <span>Chế độ giao diện demo</span>
+              <span className="version">v0.1</span>
+            </div>
+          )}
           <div className="profile">
             <span className="avatar">FL</span>
             <div>
               <strong>Farm Lab Team</strong>
               <small>Không gian phát triển</small>
             </div>
-            <Icon name="down" size={15} />
           </div>
         </div>
       </aside>
@@ -329,24 +347,30 @@ export function FarmWorkspace({ demo = true }: { demo?: boolean }) {
             >
               <Icon name="menu" />
             </button>
-            <span>Không gian làm việc</span>
-            <Icon name="chevron" size={14} />
-            <strong>{title}</strong>
+            <span className="breadcrumb-icon">
+              <Icon name={currentPage.icon} size={19} />
+            </span>
+            <div className="breadcrumb-copy">
+              <span>Không gian làm việc</span>
+              <strong>{title}</strong>
+            </div>
           </div>
           <div className="topbar-actions">
-            <span className="demo-pill">
-              {demo ? "DEMO MODE" : "POSTGRESQL"}
-            </span>
-            <span className="topbar-divider" />
             {demo && (
-              <button
-                className="icon-button notification-button"
-                aria-label="Xem hoạt động gần đây"
-                onClick={() => setNotifications(true)}
-              >
-                <Icon name="bell" />
-                <i />
-              </button>
+              <>
+                <span className="demo-pill">
+                  <Icon name="leaf" size={15} />
+                  Bản demo
+                </span>
+                <button
+                  className="icon-button notification-button"
+                  aria-label="Xem hoạt động gần đây"
+                  onClick={() => setNotifications(true)}
+                >
+                  <Icon name="bell" />
+                  <i />
+                </button>
+              </>
             )}
             <span className="avatar small">FL</span>
           </div>
@@ -418,6 +442,7 @@ export function FarmWorkspace({ demo = true }: { demo?: boolean }) {
                 </button>
                 <button
                   className="button secondary"
+                  disabled={isFarmEditLocked(farm)}
                   onClick={() => setForm(farm)}
                 >
                   Sửa nông trại

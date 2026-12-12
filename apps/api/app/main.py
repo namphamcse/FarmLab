@@ -11,10 +11,10 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import get_settings
+from app.core.errors import register_error_handlers
 from app.features.actions.router import router as actions_router
 from app.features.farms.router import router as farms_router
 from app.features.history.router import router as history_router
-from app.features.runs.errors import register_error_handlers
 from app.features.runs.realtime import RealtimeHub, RealtimeListener
 from app.features.runs.router import router as runs_router
 from farmlab_shared.messaging import CommandPublisher, PublishError
@@ -84,4 +84,4 @@ app.include_router(history_router)
 @app.get("/health", tags=["health"])
 def health() -> dict[str, str]:
     """Process liveness only, not database/broker readiness."""
-    return {"status": "ok", "stage": "scaffold"}
+    return {"status": "ok"}

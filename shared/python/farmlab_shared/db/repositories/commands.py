@@ -23,7 +23,7 @@ class CommandRepository:
     ) -> SimulationCommand | None:
         stmt = select(SimulationCommand).where(SimulationCommand.command_id == command_id)
         if for_update:
-            stmt = stmt.with_for_update()
+            stmt = stmt.with_for_update().execution_options(populate_existing=True)
         return session.execute(stmt).scalar_one_or_none()
 
     @staticmethod

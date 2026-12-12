@@ -138,6 +138,29 @@ def _apply_change_weather(
     return state.with_updates(weather_preset=preset)
 
 
+def apply_action_payload(
+    state: SimulationState,
+    action_type: object,
+    payload: object,
+    *,
+    config: FarmConfig,
+    params: SoilModelParams = DEFAULT_SOIL_PARAMS,
+) -> SimulationState:
+    """Apply the model once after the caller has checked command identity."""
+    if not isinstance(action_type, str) or action_type not in VALID_ACTION_TYPES:
+        raise ActionValidationError(
+            "UNSUPPORTED_ACTION_TYPE",
+            f"Unsupported action type: {action_type!r}",
+        )
+    if not isinstance(payload, Mapping):
+        raise ActionValidationError("INVALID_ACTION_PAYLOAD", "payload must be an object")
+    if action_type == "IRRIGATE":
+        return _apply_irrigate(state, payload, config=config, params=params)
+    if action_type == "FERTILIZE":
+        return _apply_fertilize(state, payload, params=params)
+    return _apply_change_weather(state, payload)
+
+
 def apply_action(
     state: SimulationState,
     command: Mapping[str, Any],
@@ -160,27 +183,10 @@ def apply_action(
             event_type=None,
         )
 
-    action_type = command.get("type")
-    payload = command.get("payload")
-
     try:
-        if action_type not in VALID_ACTION_TYPES:
-            raise ActionValidationError(
-                "UNSUPPORTED_ACTION_TYPE",
-                f"Unsupported action type: {action_type!r}",
-            )
-        if not isinstance(payload, Mapping):
-            raise ActionValidationError(
-                "INVALID_ACTION_PAYLOAD",
-                "payload must be an object",
-            )
-
-        if action_type == "IRRIGATE":
-            next_state = _apply_irrigate(state, payload, config=config, params=params)
-        elif action_type == "FERTILIZE":
-            next_state = _apply_fertilize(state, payload, params=params)
-        else:
-            next_state = _apply_change_weather(state, payload)
+        next_state = apply_action_payload(
+            state, command.get("type"), command.get("payload"), config=config, params=params,
+        )
 
         processed_command_ids.add(command_id)
         return ActionOutcome(

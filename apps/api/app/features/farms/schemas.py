@@ -69,10 +69,17 @@ class FarmPatch(PartialInput):
     simulation: SimulationPatch | None = None
 
 
+class FarmOpenRun(BaseModel):
+    status: Literal["READY", "RUNNING", "PAUSED"]
+    worker_id: str | None
+    has_pending_command: bool
+
+
 class FarmRead(FarmConfig):
     id: UUID
     created_at: datetime
     updated_at: datetime
+    open_run: FarmOpenRun | None = None
 
 
 class FarmPage(BaseModel):

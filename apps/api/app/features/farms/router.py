@@ -7,11 +7,11 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.errors import ContractRoute
+from farmlab_shared.db.repositories import RunRepository
 from . import repository, service
 from .schemas import FarmConfig, FarmPage, FarmPatch, FarmRead
 
-router = APIRouter(prefix="/api/farms", tags=["farms"], route_class=ContractRoute)
+router = APIRouter(prefix="/api/farms", tags=["farms"])
 DB = Annotated[Session, Depends(get_db)]
 
 
@@ -26,12 +26,17 @@ def list_farms(
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> FarmPage:
     rows, total = repository.list_farms(db, limit, offset)
-    return FarmPage(items=[service.read_farm(row) for row in rows], total=total, limit=limit, offset=offset)
+    return FarmPage(
+        items=[service.read_farm(farm, run) for farm, run in rows],
+        total=total, limit=limit, offset=offset,
+    )
 
 
 @router.get("/{farm_id}")
 def get(farm_id: UUID, db: DB) -> FarmRead:
-    return service.read_farm(service.require_farm(db, farm_id))
+    return service.read_farm(
+        service.require_farm(db, farm_id), RunRepository.get_open_run_for_farm(db, farm_id),
+    )
 
 
 @router.patch("/{farm_id}")

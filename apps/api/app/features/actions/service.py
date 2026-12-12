@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
+from app.core.errors import ApiError
 from app.core.messaging import CommandPublishError, CommandPublisher
 from .repository import (
     ActionRepository,
@@ -15,14 +16,11 @@ from .repository import (
 from .schemas import ActionCommandResponse, ActionCreateRequest, build_command_envelope
 
 
-class BrokerUnavailableError(Exception):
+class BrokerUnavailableError(ApiError):
     """Raised when publishing a persisted command fails (maps to HTTP 503)."""
 
     def __init__(self, code: str, message: str, *, details: dict[str, Any] | None = None) -> None:
-        super().__init__(message)
-        self.code = code
-        self.message = message
-        self.details = details or {}
+        super().__init__(status_code=503, code=code, message=message, details=details)
 
 
 @dataclass(frozen=True, slots=True)

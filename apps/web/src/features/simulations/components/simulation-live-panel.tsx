@@ -4,6 +4,7 @@ import { useId, type CSSProperties } from "react";
 import { Icon, type IconName } from "@/components/icon";
 import { ControlPanel } from "@/features/farm-control/components/control-panel";
 import { statusLabels, type RunStatus } from "@/lib/demo-data";
+import { formatVietnamDateTime, VIETNAM_TIME_LABEL } from "@/lib/vietnam-time";
 import type { WsConnectionState } from "@/lib/websocket";
 import { useSimulation } from "../hooks/use-simulation";
 import type { ReadingHighlights } from "../hooks/use-soil-reading-feedback";
@@ -140,17 +141,6 @@ function formatReading(value: number | undefined, decimals: number) {
       maximumFractionDigits: decimals,
     }) ?? "—"
   );
-}
-
-function formatSimulatedTime(iso: string | undefined) {
-  if (!iso) return "—";
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-  return new Intl.DateTimeFormat("vi-VN", {
-    dateStyle: "short",
-    timeStyle: "medium",
-    timeZone: "UTC",
-  }).format(date);
 }
 
 function ReadingHighlight({
@@ -365,11 +355,11 @@ export function SimulationLivePanel({
                     <Icon name="clock" size={15} /> Thời gian mô phỏng
                   </dt>
                   <dd>
-                    {formatSimulatedTime(
+                    {formatVietnamDateTime(
                       telemetry?.simulated_time ??
                         simulation.initial_simulated_time,
                     )}{" "}
-                    <small>UTC</small>
+                    <small>{VIETNAM_TIME_LABEL}</small>
                   </dd>
                 </div>
                 <div>

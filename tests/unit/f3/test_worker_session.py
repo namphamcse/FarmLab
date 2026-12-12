@@ -93,7 +93,29 @@ async def test_session_command_dedup_sequence_and_lifecycle() -> None:
     assert sink.events[1]["type"] == "ACTION_APPLIED"
     assert sink.events[1]["sequence"] == 3
 
-    # STOP -> sequence 4 and removed from active_simulation_ids
+    assert len(sink.telemetry) == 2
+    before, after = sink.telemetry
+    assert after["sequence"] == 4
+    assert after["simulated_time"] == before["simulated_time"]
+    assert after["sensors"]["soil_moisture_percent"] == pytest.approx(
+        before["sensors"]["soil_moisture_percent"] + 0.25
+    )
+
+    await manager.handle_command({
+        **irrigate_cmd,
+        "command_id": str(uuid.uuid4()),
+        "type": "CHANGE_WEATHER",
+        "payload": {"weather": "storm"},
+    })
+    assert sink.events[-1]["type"] == "ACTION_APPLIED"
+    assert sink.telemetry[-1]["sequence"] == sink.events[-1]["sequence"] + 1
+    assert sink.telemetry[-1]["simulated_time"] == after["simulated_time"]
+    assert sink.telemetry[-1]["sensors"]["rainfall_mm_h"] > 19
+    assert sink.telemetry[-1]["sensors"]["soil_moisture_percent"] == (
+        after["sensors"]["soil_moisture_percent"]
+    )
+
+    # STOP follows the immediate readings and removes the run from the active list.
     stop_cmd = {
         "command_id": str(uuid.uuid4()),
         "simulation_id": sim_id,
@@ -102,14 +124,52 @@ async def test_session_command_dedup_sequence_and_lifecycle() -> None:
         "created_at": "2026-10-24T12:00:10Z",
     }
     await manager.handle_command(stop_cmd)
-    assert sink.events[2]["sequence"] == 4
-    assert sink.events[2]["payload"]["status"] == "STOPPED"
+    assert sink.events[-1]["sequence"] == 7
+    assert sink.events[-1]["payload"]["status"] == "STOPPED"
     assert manager.active_simulation_ids() == []
 
     # A replay delivered after the actor has been removed must not start a new one.
     await manager.handle_command(start_cmd)
     assert manager.get_session(sim_id) is None
-    assert len(sink.events) == 3
+    assert len(sink.events) == 4
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("soil_type", "saturation"), [("sandy", 38), ("clay", 52)])
+async def test_worker_tick_respects_soil_profile_and_leaches_overflow(soil_type, saturation) -> None:
+    config = _sample_farm_config()
+    config["soil"]["type"] = soil_type
+    config["soil"]["initial_moisture_percent"] = 100
+    sink = _RecordingSink()
+    manager = SimulationManager(worker_id="worker_01", sink=sink, auto_tick=False)
+    sim_id = str(uuid.uuid4())
+    command = {
+        "command_id": str(uuid.uuid4()),
+        "simulation_id": sim_id,
+        "type": "SIMULATION_START",
+        "created_at": "2026-10-24T12:00:00Z",
+        "payload": {
+            "farm_id": str(uuid.uuid4()),
+            "farm_config": config,
+            "simulated_time": "2026-10-24T12:00:00Z",
+        },
+    }
+    try:
+        await manager.handle_command(command)
+        await manager.handle_command({
+            **command,
+            "command_id": str(uuid.uuid4()),
+            "type": "IRRIGATE",
+            "payload": {"water_liters": 10000},
+        })
+        assert sink.telemetry[-1]["sensors"]["nitrogen_mg_kg"] < 120
+        session = manager.get_session(sim_id)
+        assert session is not None
+        await session.trigger_tick()
+        assert sink.telemetry[-1]["simulated_time"] == "2026-10-24T12:02:00Z"
+        assert 0 < saturation - sink.telemetry[-1]["sensors"]["soil_moisture_percent"] < 1
+    finally:
+        await manager.shutdown_all()
 
 
 @pytest.mark.asyncio

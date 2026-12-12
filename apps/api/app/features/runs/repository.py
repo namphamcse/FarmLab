@@ -25,14 +25,21 @@ class RunsApiRepository:
 
     @staticmethod
     def get_farm_for_update(session: Session, farm_id: uuid.UUID) -> Farm | None:
-        """Fetch and row-lock a Farm so lifecycle Start/Reset serializes with F1 PATCH.
-
-        # TODO(F1-integration): Switch to F1's canonical Farm model/repository
-        # if F1 exposes a dedicated lock helper.
-        """
+        """Row-lock the farm before a lifecycle transaction locks one of its runs."""
 
         stmt = select(Farm).where(Farm.id == farm_id).with_for_update()
         return session.execute(stmt).scalar_one_or_none()
+
+    @staticmethod
+    def get_farm_id_for_run(session: Session, simulation_id: uuid.UUID) -> uuid.UUID | None:
+        return session.scalar(select(SimulationRun.farm_id).where(SimulationRun.id == simulation_id))
+
+    @classmethod
+    def lock_farm_and_run(cls, session: Session, simulation_id: uuid.UUID) -> SimulationRun | None:
+        farm_id = cls.get_farm_id_for_run(session, simulation_id)
+        if farm_id is None or cls.get_farm_for_update(session, farm_id) is None:
+            return None
+        return cls.runs.get_by_id(session, simulation_id, for_update=True)
 
     @staticmethod
     def farm_exists(session: Session, farm_id: uuid.UUID) -> bool:

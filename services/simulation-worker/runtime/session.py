@@ -9,13 +9,14 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
+from random import Random
 from typing import Any, Literal, Protocol
 
-import numpy as np
-
+from engine.actions import ActionValidationError
+from engine.clock import advance
 from engine.core import FarmConfig, SimulationState
 from farmlab_shared.messaging import format_utc_iso, utc_now_iso
-from runtime.engine_adapter import ActionValidationError, EngineAdapter
+from runtime.engine_adapter import EngineAdapter
 
 logger = logging.getLogger(__name__)
 
@@ -84,7 +85,7 @@ class SimulationSession:
         self._on_stopped = on_stopped
 
         seed = int(self.farm_config["simulation"]["random_seed"])
-        self._rng = np.random.default_rng(seed)
+        self._rng = Random(seed)
         self._state: SimulationState = self._engine.initial_state(
             self.farm_config,
             simulated_time=initial_simulated_time,
@@ -244,10 +245,10 @@ class SimulationSession:
     async def _execute_tick(self) -> None:
         prev_state = self._state
         prev_seq = self._sequence
-        prev_rng_state = copy.deepcopy(self._rng.bit_generator.state)
+        prev_rng_state = self._rng.getstate()
 
         speed = int(self.farm_config["simulation"]["speed_multiplier"])
-        dt_simulated_seconds = self._tick_interval_seconds * float(speed)
+        dt_simulated_seconds = advance(self._tick_interval_seconds, speed)
 
         try:
             next_state = self._engine.step(
@@ -256,24 +257,25 @@ class SimulationSession:
                 rng=self._rng,
                 dt_seconds=dt_simulated_seconds,
             )
-            sensors = self._engine.to_sensors(next_state, config=self.farm_config)
-            seq = self._next_sequence()
-            telemetry = {
-                "event_id": str(uuid.uuid4()),
-                "farm_id": self.farm_id,
-                "simulation_id": self.simulation_id,
-                "worker_id": self.worker_id,
-                "sequence": seq,
-                "simulated_time": format_utc_iso(next_state.simulated_time),
-                "sensors": sensors,
-            }
-            await self._sink.publish_telemetry(telemetry)
+            await self._publish_telemetry(next_state)
             self._state = next_state
         except Exception:
             self._state = prev_state
             self._sequence = prev_seq
-            self._rng.bit_generator.state = prev_rng_state
+            self._rng.setstate(prev_rng_state)
             raise
+
+    async def _publish_telemetry(self, state: SimulationState) -> None:
+        sensors = self._engine.to_sensors(state, config=self.farm_config)
+        await self._sink.publish_telemetry({
+            "event_id": str(uuid.uuid4()),
+            "farm_id": self.farm_id,
+            "simulation_id": self.simulation_id,
+            "worker_id": self.worker_id,
+            "sequence": self._next_sequence(),
+            "simulated_time": format_utc_iso(state.simulated_time),
+            "sensors": sensors,
+        })
 
     async def _execute_command(self, command: dict[str, Any]) -> bool:
         """Process one command. Returns ``True`` if the session transitioned to STOPPED."""
@@ -373,6 +375,7 @@ class SimulationSession:
                     updated_state = self._engine.apply_action(
                         self._state,
                         config=self.farm_config,
+                        rng=self._rng,
                         action_type=cmd_type,
                         payload=payload,
                     )
@@ -388,6 +391,15 @@ class SimulationSession:
                 self._state = updated_state
                 await self._emit_action_applied(command_id=command_id)
                 self._processed_command_ids.add(command_id)
+                try:
+                    await self._publish_telemetry(updated_state)
+                except Exception:
+                    # The action is already confirmed. The next tick can publish its state.
+                    logger.exception(
+                        "Could not publish immediate telemetry for action %s on simulation %s",
+                        command_id,
+                        self.simulation_id,
+                    )
                 return False
 
             await self._emit_command_failed(

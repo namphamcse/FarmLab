@@ -3,32 +3,12 @@
 from __future__ import annotations
 
 import json
-import os
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-import aio_pika
-from aio_pika.exceptions import AMQPException
-
-try:
-    from farmlab_shared.messaging.topology import (
-        COMMANDS_EXCHANGE,
-        declare_commands_exchange,
-    )
-except ImportError:
-    COMMANDS_EXCHANGE = "farm.commands"
-
-    async def declare_commands_exchange(channel: aio_pika.abc.AbstractChannel):
-        return await channel.declare_exchange(
-            COMMANDS_EXCHANGE,
-            aio_pika.ExchangeType.DIRECT,
-            durable=True,
-            auto_delete=False,
-        )
-
-
-DEFAULT_AMQP_URL = "amqp://farmlab:farmlab_dev@localhost:5672/"
+from farmlab_shared.messaging import CommandPublisher as SharedPublisher
+from farmlab_shared.messaging import PublishError, UnroutableCommandError
 
 
 class CommandPublishError(Exception):
@@ -55,59 +35,21 @@ class PublishedCommand:
     command: dict[str, Any]
 
 
-class RabbitMQCommandPublisher:
-    """Publish persistent commands to `farm.commands` with confirms and mandatory routing."""
+class SharedCommandPublisher:
+    """Adapt the API lifespan's publisher to the actions transport interface."""
 
-    def __init__(self, amqp_url: str | None = None, *, timeout_seconds: float = 5.0) -> None:
-        self.amqp_url = amqp_url or os.getenv("AMQP_URL", DEFAULT_AMQP_URL)
-        self.timeout_seconds = timeout_seconds
+    def __init__(self, publisher: SharedPublisher | None) -> None:
+        self._publisher = publisher
 
     async def publish(self, command: Mapping[str, Any], *, worker_id: str) -> None:
-        if not worker_id or not isinstance(worker_id, str):
-            raise CommandPublishError("WORKER_NOT_ASSIGNED", "Simulation has no assigned worker_id")
-
-        payload_bytes = json.dumps(dict(command), separators=(",", ":")).encode("utf-8")
-        message = aio_pika.Message(
-            body=payload_bytes,
-            content_type="application/json",
-            delivery_mode=aio_pika.DeliveryMode.PERSISTENT,
-            message_id=str(command["command_id"]),
-        )
-
+        if self._publisher is None:
+            raise CommandPublishError("BROKER_UNAVAILABLE", "Command publisher is not running")
         try:
-            connection = await aio_pika.connect_robust(
-                self.amqp_url,
-                timeout=self.timeout_seconds,
-            )
-        except (AMQPException, OSError, TimeoutError) as exc:
-            raise CommandPublishError(
-                "BROKER_UNAVAILABLE",
-                f"Failed to connect to RabbitMQ broker: {exc}",
-            ) from exc
-
-        async with connection:
-            try:
-                channel = await connection.channel(
-                    publisher_confirms=True,
-                    on_return_raises=True,
-                )
-                exchange = await declare_commands_exchange(channel)
-                await exchange.publish(
-                    message,
-                    routing_key=worker_id,
-                    mandatory=True,
-                    timeout=self.timeout_seconds,
-                )
-            except aio_pika.exceptions.DeliveryError as exc:
-                raise CommandPublishError(
-                    "COMMAND_UNROUTABLE",
-                    f"Command could not be routed to worker '{worker_id}': {exc}",
-                ) from exc
-            except (AMQPException, OSError, TimeoutError) as exc:
-                raise CommandPublishError(
-                    "BROKER_PUBLISH_FAILED",
-                    f"Failed to publish command to RabbitMQ: {exc}",
-                ) from exc
+            await self._publisher.publish_command(worker_id=worker_id, command=dict(command))
+        except UnroutableCommandError as exc:
+            raise CommandPublishError("COMMAND_UNROUTABLE", str(exc)) from exc
+        except PublishError as exc:
+            raise CommandPublishError("BROKER_UNAVAILABLE", str(exc)) from exc
 
 
 class InMemoryCommandPublisher:

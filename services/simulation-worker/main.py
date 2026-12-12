@@ -15,7 +15,6 @@ from typing import Any
 
 from runtime import (
     HeartbeatPublisher,
-    MockEngine,
     SimulationManager,
     WorkerSettings,
     WorkerTransport,
@@ -56,7 +55,6 @@ async def run_worker(settings: WorkerSettings) -> None:
     manager = SimulationManager(
         worker_id=settings.worker_id,
         sink=transport,
-        engine=MockEngine(),
         tick_interval_seconds=settings.tick_interval_seconds,
         auto_tick=True,
     )

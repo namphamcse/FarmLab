@@ -34,7 +34,7 @@ def test_api_bootstrap_without_external_services():
     with TestClient(app) as client:
         response = client.get("/health")
         assert response.status_code == 200
-        assert response.json() == {"status": "ok", "stage": "scaffold"}
+        assert response.json() == {"status": "ok"}
         assert client.get("/docs").status_code == 200
         assert {"/health", "/api/simulations/{simulation_id}/actions"} <= set(
             client.get("/openapi.json").json()["paths"]

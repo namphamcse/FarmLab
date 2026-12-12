@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Icon } from "@/components/icon";
 import type { Farm } from "@/lib/demo-data";
+import { formatVietnamDateTime } from "@/lib/vietnam-time";
 import {
   createFarmSimulation,
   listFarmSimulations,
@@ -127,7 +128,7 @@ export function FarmSimulationControls({
                 )}
               {runs.map((run) => (
                 <option key={run.simulation_id} value={run.simulation_id}>
-                  {new Date(run.created_at).toLocaleString("vi-VN")} ·{" "}
+                  {formatVietnamDateTime(run.created_at)} ·{" "}
                   {run.simulation_id.slice(0, 8)}
                 </option>
               ))}

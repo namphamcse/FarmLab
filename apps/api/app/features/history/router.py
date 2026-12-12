@@ -8,12 +8,11 @@ from pydantic import AwareDatetime
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.errors import ContractRoute
 from app.features.farms.service import require_farm
 from . import repository, service
 from .schemas import RunHistory, RunPage, RunSummary
 
-router = APIRouter(prefix="/api", tags=["history"], route_class=ContractRoute)
+router = APIRouter(prefix="/api", tags=["history"])
 DB = Annotated[Session, Depends(get_db)]
 Limit = Annotated[int, Query(ge=1, le=1000)]
 Offset = Annotated[int, Query(ge=0)]

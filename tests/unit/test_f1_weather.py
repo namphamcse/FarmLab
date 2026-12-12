@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from random import Random
 
 import pytest
@@ -15,7 +15,7 @@ def test_clock_speed(speed):
 
 def test_seeded_weather_night_boundary_and_presets():
     state = SimulationState(
-        datetime(2026, 10, 24, 5, 59, tzinfo=UTC), "sunny", 60, NutrientStock(1, 2, 3),
+        datetime(2026, 10, 23, 22, 59, tzinfo=UTC), "sunny", 60, NutrientStock(1, 2, 3),
     )
     assert step(state, 60, rng=Random(42)).light_lux == 0
     assert step(state, 120, rng=Random(42)).light_lux > 0
@@ -27,3 +27,14 @@ def test_seeded_weather_night_boundary_and_presets():
     ]
     assert step(state, 120, rng=Random(42)).rainfall_mm_h == 0
     assert step(storm, 120, rng=Random(42)).rainfall_mm_h > step(rain, 120, rng=Random(42)).rainfall_mm_h
+
+
+@pytest.mark.parametrize(
+    ("local_hour", "local_minute", "daylight"),
+    [(0, 30, False), (9, 0, True), (12, 0, True), (17, 59, True),
+     (18, 0, False), (22, 0, False)],
+)
+def test_daylight_follows_vietnam_simulation_clock(local_hour, local_minute, daylight):
+    simulated_time = datetime(2026, 10, 24, local_hour, local_minute, tzinfo=UTC) - timedelta(hours=7)
+    state = SimulationState(simulated_time, "sunny", 60, NutrientStock(1, 2, 3))
+    assert (step(state, 0, rng=Random(42)).light_lux > 0) is daylight

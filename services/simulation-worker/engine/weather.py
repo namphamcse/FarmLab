@@ -1,10 +1,12 @@
-"""Seeded weather presets and a daily cycle in UTC simulated time."""
+"""Seeded weather presets with a daylight cycle in Vietnam time (UTC+7)."""
 
-from datetime import timedelta
+from datetime import timedelta, timezone
 from math import isfinite, pi, sin
 from random import Random
 
 from .core import SimulationState, WeatherReading
+
+VIETNAM_TIME_ZONE = timezone(timedelta(hours=7))
 
 # Night temperature, daytime warming, peak lux, baseline humidity, rain and wind.
 PRESETS = {
@@ -19,7 +21,9 @@ def step(state: SimulationState, delta_sim_seconds: float, *, rng: Random) -> We
     """Return weather at the end of the tick using the run's seeded RNG."""
     if not isfinite(delta_sim_seconds) or delta_sim_seconds < 0:
         raise ValueError("delta_sim_seconds must be finite and non-negative")
-    when = state.simulated_time + timedelta(seconds=delta_sim_seconds)
+    when = (state.simulated_time + timedelta(seconds=delta_sim_seconds)).astimezone(
+        VIETNAM_TIME_ZONE
+    )
     hour = when.hour + when.minute / 60 + when.second / 3600 + when.microsecond / 3.6e9
     daylight = sin(pi * (hour - 6) / 12) if 6 < hour < 18 else 0.0
     low, warming, peak_lux, humidity, rain, wind = PRESETS[state.weather_preset]

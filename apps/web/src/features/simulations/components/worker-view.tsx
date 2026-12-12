@@ -2,6 +2,7 @@
 
 import { Icon, type IconName } from "@/components/icon";
 import { type Farm, statusLabels } from "@/lib/demo-data";
+import { VIETNAM_TIME_LABEL, VIETNAM_TIME_ZONE } from "@/lib/vietnam-time";
 import { useWorkers } from "../hooks/use-workers";
 import type { ApiRunStatus } from "../types";
 
@@ -165,11 +166,12 @@ export function WorkerView({
                   </div>
                   <h2 className="mono">{worker.worker_id}</h2>
                   <p className="muted">
-                    Simulation Worker {index + 1} · Heartbeat gần nhất:{" "}
+                    Simulation Worker {index + 1} · Heartbeat gần nhất (
+                    {VIETNAM_TIME_LABEL}):{" "}
                     {worker.last_seen_at
                       ? new Date(worker.last_seen_at).toLocaleTimeString(
                           "vi-VN",
-                          { hour12: false },
+                          { hourCycle: "h23", timeZone: VIETNAM_TIME_ZONE },
                         )
                       : "—"}
                   </p>

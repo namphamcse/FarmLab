@@ -27,7 +27,7 @@ from typing import Any
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.features.runs.errors import ApiError
+from app.core.errors import ApiError
 from app.features.runs.repository import RunsApiRepository
 from app.features.runs.scheduler import WorkerScheduler
 from app.features.runs.schema import (
@@ -296,7 +296,6 @@ class SimulationLifecycleService:
             existing_cmd = RunsApiRepository.commands.get_by_id(
                 session,
                 req.command_id,
-                for_update=True,
             )
             if existing_cmd is not None:
                 return self._handle_existing_create_start_cmd(
@@ -413,6 +412,13 @@ class SimulationLifecycleService:
             for_update=True,
         )
         assert run is not None
+        # Consumer and Actions API lock the run before touching its command.
+        existing_cmd = RunsApiRepository.commands.get_by_id(
+            session,
+            req.command_id,
+            for_update=True,
+        )
+        assert existing_cmd is not None
 
         if existing_cmd.status == "failed" and existing_cmd.failure_source == "publish":
             if run.pending_command_id is not None and run.pending_command_id != req.command_id:
@@ -469,15 +475,13 @@ class SimulationLifecycleService:
     ) -> SimulationCommandAcceptedResponse:
         def _tx1(session: Session) -> _PublishPlan:
             RunsApiRepository.runs.acquire_assignment_lock(session)
-            run = RunsApiRepository.runs.get_by_id(session, simulation_id, for_update=True)
+            run = RunsApiRepository.lock_farm_and_run(session, simulation_id)
             if run is None:
                 raise ApiError(
                     status_code=404,
                     code="SIMULATION_NOT_FOUND",
                     message=f"Simulation {simulation_id} does not exist.",
                 )
-            RunsApiRepository.get_farm_for_update(session, run.farm_id)
-
             existing_cmd = RunsApiRepository.commands.get_by_id(
                 session,
                 req.command_id,
@@ -893,15 +897,13 @@ class SimulationLifecycleService:
         req: ResetSimulationRequest,
     ) -> SimulationDetailResponse:
         def _tx(session: Session) -> SimulationDetailResponse:
-            old_run = RunsApiRepository.runs.get_by_id(session, simulation_id, for_update=True)
+            old_run = RunsApiRepository.lock_farm_and_run(session, simulation_id)
             if old_run is None:
                 raise ApiError(
                     status_code=404,
                     code="SIMULATION_NOT_FOUND",
                     message=f"Simulation {simulation_id} does not exist.",
                 )
-            RunsApiRepository.get_farm_for_update(session, old_run.farm_id)
-
             if old_run.status != "STOPPED" or old_run.pending_command_id is not None:
                 raise ApiError(
                     status_code=409,

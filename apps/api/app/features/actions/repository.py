@@ -13,27 +13,29 @@ from sqlalchemy import func, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.core.errors import ApiError
 from .models import SimulationCommand
 
 ACTION_TYPES: tuple[str, ...] = ("IRRIGATE", "FERTILIZE", "CHANGE_WEATHER")
 
 
-class RepositoryError(Exception):
+class RepositoryError(ApiError):
     """Base domain error raised by ActionRepository."""
 
     def __init__(self, code: str, message: str, *, details: dict[str, Any] | None = None) -> None:
-        super().__init__(message)
-        self.code = code
-        self.message = message
-        self.details = details or {}
+        super().__init__(status_code=self.http_status, code=code, message=message, details=details)
 
 
 class SimulationNotFoundError(RepositoryError):
     """Raised when the target simulation_id does not exist."""
 
+    http_status = 404
+
 
 class SimulationConflictError(RepositoryError):
     """Raised on invalid lifecycle state or command_id payload/simulation mismatch."""
+
+    http_status = 409
 
 
 @dataclass(frozen=True, slots=True)

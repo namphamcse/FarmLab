@@ -16,10 +16,11 @@ from referencing import Registry, Resource
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 
-from app.core.messaging import RabbitMQCommandPublisher
+from app.core.messaging import SharedCommandPublisher
 from app.features.actions.repository import SqlAlchemyActionRepository
 from app.features.actions.schemas import IrrigateActionRequest, IrrigatePayload
 from app.features.actions.service import ActionService, BrokerUnavailableError
+from farmlab_shared.messaging import CommandPublisher
 
 pytestmark = pytest.mark.integration
 
@@ -95,7 +96,8 @@ async def _consume_matching_message(amqp_url: str, worker_id: str, expected_comm
     raise AssertionError(f"Expected command {expected_command_id} not found in farm.commands.{worker_id}")
 
 
-def test_postgres_and_rabbitmq_action_publish_and_unroutable_handling():
+@pytest.mark.asyncio
+async def test_postgres_and_rabbitmq_action_publish_and_unroutable_handling():
     db_url = _database_url()
     amqp_url = _amqp_url()
     engine = create_engine(db_url, pool_pre_ping=True)
@@ -120,7 +122,8 @@ def test_postgres_and_rabbitmq_action_publish_and_unroutable_handling():
         }
     )
 
-    asyncio.run(_declare_worker_queue(amqp_url, worker_id))
+    await _declare_worker_queue(amqp_url, worker_id)
+    shared_publisher = CommandPublisher(amqp_url)
 
     try:
         with engine.begin() as conn:
@@ -156,7 +159,7 @@ def test_postgres_and_rabbitmq_action_publish_and_unroutable_handling():
 
         service = ActionService(
             repository=SqlAlchemyActionRepository(session_factory),
-            publisher=RabbitMQCommandPublisher(amqp_url=amqp_url),
+            publisher=SharedCommandPublisher(shared_publisher),
         )
 
         # 1. Valid publish -> persisted as queued & delivered to farm.commands.<worker_id>
@@ -165,20 +168,20 @@ def test_postgres_and_rabbitmq_action_publish_and_unroutable_handling():
             type="IRRIGATE",
             payload=IrrigatePayload(water_liters=50.0),
         )
-        res = asyncio.run(service.submit_action(simulation_id=sim_id, request=req))
+        res = await service.submit_action(simulation_id=sim_id, request=req)
         assert res.status_code == 202
         assert res.command.status == "queued"
 
-        delivered = asyncio.run(_consume_matching_message(amqp_url, worker_id, str(cmd_id)))
+        delivered = await _consume_matching_message(amqp_url, worker_id, str(cmd_id))
         _command_validator().validate(delivered)
         assert delivered["payload"] == {"water_liters": 50.0}
 
         # 2. Idempotent replay -> returns queued without publishing a duplicate message
-        replay = asyncio.run(service.submit_action(simulation_id=sim_id, request=req))
+        replay = await service.submit_action(simulation_id=sim_id, request=req)
         assert replay.status_code == 202
         assert replay.command.status == "queued"
 
-        items, total = asyncio.run(service.list_actions(simulation_id=sim_id))
+        items, total = await service.list_actions(simulation_id=sim_id)
         assert total == 1
         assert items[0].command_id == cmd_id
 
@@ -188,8 +191,9 @@ def test_postgres_and_rabbitmq_action_publish_and_unroutable_handling():
             type="IRRIGATE",
             payload=IrrigatePayload(water_liters=25.0),
         )
-        with pytest.raises(BrokerUnavailableError):
-            asyncio.run(service.submit_action(simulation_id=unbound_sim_id, request=unbound_req))
+        with pytest.raises(BrokerUnavailableError) as failure:
+            await service.submit_action(simulation_id=unbound_sim_id, request=unbound_req)
+        assert failure.value.code == "COMMAND_UNROUTABLE"
 
         with engine.connect() as conn:
             row = conn.execute(
@@ -199,6 +203,7 @@ def test_postgres_and_rabbitmq_action_publish_and_unroutable_handling():
             assert row["status"] == "failed"
             assert row["failure_source"] == "publish"
     finally:
+        await shared_publisher.close()
         with engine.begin() as conn:
             conn.execute(
                 text("DELETE FROM simulation_commands WHERE simulation_id IN (:s1, :s2)"),
@@ -217,4 +222,4 @@ def test_postgres_and_rabbitmq_action_publish_and_unroutable_handling():
                 {"f1": farm_id, "f2": unbound_farm_id},
             )
         engine.dispose()
-        asyncio.run(_delete_worker_queue(amqp_url, worker_id))
+        await _delete_worker_queue(amqp_url, worker_id)

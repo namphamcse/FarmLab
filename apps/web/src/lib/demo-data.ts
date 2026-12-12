@@ -15,6 +15,11 @@ export interface Farm {
   seed: number;
   status: RunStatus;
   worker: string | null;
+  hasPendingCommand?: boolean;
+}
+
+export function isFarmEditLocked(farm: Farm) {
+  return farm.hasPendingCommand || farm.status === "running" || farm.status === "paused";
 }
 
 export interface Activity {

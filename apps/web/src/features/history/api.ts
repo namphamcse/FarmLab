@@ -1,4 +1,5 @@
 import { apiRequest } from "@/lib/api-client";
+import { vietnamDateTimeLocalToUtc } from "@/lib/vietnam-time";
 
 export type Run = { id: string; status: string; created_at: string };
 export type RunPage = { items: Run[]; total: number };
@@ -34,8 +35,8 @@ export function getHistory(
   signal: AbortSignal,
 ) {
   const params = new URLSearchParams({ limit: "20", offset: String(offset) });
-  if (from) params.set("from", new Date(from).toISOString());
-  if (to) params.set("to", new Date(to).toISOString());
+  if (from) params.set("from", vietnamDateTimeLocalToUtc(from));
+  if (to) params.set("to", vietnamDateTimeLocalToUtc(to));
   return apiRequest<History>(
     `/api/simulations/${encodeURIComponent(runId)}/history?${params}`,
     { signal },

@@ -3,6 +3,7 @@
 import { Icon } from "@/components/icon";
 import {
   type Farm,
+  isFarmEditLocked,
   soilLabels,
   statusLabels,
   weatherLabels,
@@ -32,13 +33,12 @@ export function FarmList({
           <div className={`farm-landscape landscape-${index % 3}`}>
             <div className="landscape-sun" />
             <div className="field-lines" />
-            {demo && (
-              <span className={`badge ${farm.status}`}>
-                {statusLabels[farm.status]}
-              </span>
-            )}
+            <span className={`badge ${farm.hasPendingCommand ? "ready" : farm.status}`}>
+              {farm.hasPendingCommand ? "Đang chờ lệnh" : statusLabels[farm.status]}
+            </span>
             <span className="landscape-label">
-              <Icon name="leaf" size={16} /> VIRTUAL FARM
+              <Icon name={farm.worker && !demo ? "server" : "leaf"} size={16} />
+              {!demo && farm.worker ? farm.worker : "VIRTUAL FARM"}
             </span>
           </div>
           <div className="farm-card-body">
@@ -58,10 +58,10 @@ export function FarmList({
               </div>
               <button
                 className="icon-button"
-                disabled={farm.status === "running" || farm.status === "paused"}
+                disabled={isFarmEditLocked(farm)}
                 title={
-                  farm.status === "running" || farm.status === "paused"
-                    ? "Dừng phiên trước khi sửa cấu hình"
+                  isFarmEditLocked(farm)
+                    ? "Chờ lệnh hoàn tất và dừng phiên đang chạy trước khi sửa"
                     : "Chỉnh sửa nông trại"
                 }
                 aria-label={`Chỉnh sửa ${farm.name}`}

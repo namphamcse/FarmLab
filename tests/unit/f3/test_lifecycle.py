@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 import app.features.runs.service as service_module
-from app.features.runs.errors import ApiError
+from app.core.errors import ApiError
 from app.features.runs.repository import RunsApiRepository
 from app.features.runs.schema import (
     LifecycleCommandRequest,
@@ -73,6 +73,11 @@ def lifecycle_env(monkeypatch: pytest.MonkeyPatch) -> tuple[_InMemoryStore, _Fak
         RunsApiRepository,
         "get_farm_for_update",
         staticmethod(lambda s, fid: s.farms.get(fid)),
+    )
+    monkeypatch.setattr(
+        RunsApiRepository,
+        "get_farm_id_for_run",
+        staticmethod(lambda s, sid: s.runs[sid].farm_id if sid in s.runs else None),
     )
     monkeypatch.setattr(
         RunsApiRepository,

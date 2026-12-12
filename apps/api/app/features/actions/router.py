@@ -2,106 +2,25 @@
 
 from __future__ import annotations
 
-import os
-from typing import Annotated, Any
-from uuid import UUID, uuid4
+from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request, Response
-from fastapi.encoders import jsonable_encoder
-from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
-from fastapi.routing import APIRoute
+
 from app.core.database import get_session_factory
-from app.core.messaging import RabbitMQCommandPublisher
-from .repository import (
-    SimulationConflictError,
-    SimulationNotFoundError,
-    SqlAlchemyActionRepository,
-)
+from app.core.messaging import SharedCommandPublisher
+from .repository import SqlAlchemyActionRepository
 from .schemas import ActionCommandListResponse, ActionCommandResponse, ActionCreateRequest
-from .service import ActionService, BrokerUnavailableError
-
-def _error_response(
-    *,
-    status_code: int,
-    code: str,
-    message: str,
-    request: Request,
-    details: dict[str, Any] | None = None,
-) -> JSONResponse:
-    request_id = request.headers.get("x-request-id") or str(uuid4())
-    return JSONResponse(
-        status_code=status_code,
-        content={
-            "error": {
-                "code": code,
-                "message": message,
-                "details": details or {},
-            },
-            "request_id": request_id,
-        },
-    )
+from .service import ActionService
 
 
-class ContractErrorRoute(APIRoute):
-    """Route class formatting F2 domain, validation, and broker errors to the API contract."""
-
-    def get_route_handler(self):
-        original_route_handler = super().get_route_handler()
-
-        async def custom_route_handler(request: Request) -> Response:
-            try:
-                return await original_route_handler(request)
-            except RequestValidationError as exc:
-                return _error_response(
-                    status_code=422,
-                    code="VALIDATION_ERROR",
-                    message="Request validation failed",
-                    request=request,
-                    details={"errors": jsonable_encoder(exc.errors())},
-                )
-            except SimulationNotFoundError as exc:
-                return _error_response(
-                    status_code=404,
-                    code=exc.code,
-                    message=exc.message,
-                    request=request,
-                    details=exc.details,
-                )
-            except SimulationConflictError as exc:
-                return _error_response(
-                    status_code=409,
-                    code=exc.code,
-                    message=exc.message,
-                    request=request,
-                    details=exc.details,
-                )
-            except BrokerUnavailableError as exc:
-                return _error_response(
-                    status_code=503,
-                    code=exc.code,
-                    message=exc.message,
-                    request=request,
-                    details=exc.details,
-                )
-
-        return custom_route_handler
-
-
-def get_actions_service() -> ActionService:
-    """Lazy-construct the default PostgreSQL + RabbitMQ ActionService when an endpoint runs."""
-    amqp_url = os.getenv("AMQP_URL")
-    session_factory = get_session_factory()
-    repository = SqlAlchemyActionRepository(session_factory)
-    publisher = RabbitMQCommandPublisher(amqp_url=amqp_url)
+def get_actions_service(request: Request) -> ActionService:
+    repository = SqlAlchemyActionRepository(get_session_factory())
+    publisher = SharedCommandPublisher(getattr(request.app.state, "command_publisher", None))
     return ActionService(repository=repository, publisher=publisher)
 
 
-router = APIRouter(
-    prefix="/api/simulations",
-    tags=["actions"],
-    route_class=ContractErrorRoute,
-)
+router = APIRouter(prefix="/api/simulations", tags=["actions"])
 
 
 @router.post(
