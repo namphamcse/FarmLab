@@ -1,5 +1,6 @@
 ﻿"use client";
 
+import { useId } from "react";
 import { Icon, type IconName } from "@/components/icon";
 import { ControlPanel } from "@/features/farm-control/components/control-panel";
 import { statusLabels, type RunStatus } from "@/lib/demo-data";
@@ -102,6 +103,25 @@ const nutrientSensors: SensorCard[] = [
   },
 ];
 
+const actionReadings = [
+  ...environmentSensors.filter(
+    ({ key }) =>
+      key === "soil_moisture_percent" ||
+      key === "temperature_c" ||
+      key === "rainfall_mm_h",
+  ),
+  ...nutrientSensors,
+];
+
+function formatReading(value: number | undefined, decimals: number) {
+  return (
+    value?.toLocaleString("vi-VN", {
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
+    }) ?? "—"
+  );
+}
+
 function formatSimulatedTime(iso: string | undefined) {
   if (!iso) return "—";
   const date = new Date(iso);
@@ -135,12 +155,7 @@ function SensorGroup({
               {label}
             </dt>
             <dd>
-              {values
-                ? values[key].toLocaleString("vi-VN", {
-                    minimumFractionDigits: decimals,
-                    maximumFractionDigits: decimals,
-                  })
-                : "—"}
+              {formatReading(values?.[key], decimals)}
               <small>{unit}</small>
             </dd>
           </div>
@@ -159,6 +174,7 @@ export function SimulationLivePanel({
   simulationId,
   onSimulationSwitched,
 }: SimulationLivePanelProps) {
+  const readingsId = useId();
   const {
     simulation,
     loading,
@@ -387,42 +403,72 @@ export function SimulationLivePanel({
             </details>
           </section>
 
-          <section className="simulation-stack" aria-label="Số đo của phiên">
-            <div className="simulation-section-heading">
-              <h2>Số đo của phiên</h2>
-              {!telemetry && <span>Chưa nhận được số đo</span>}
+          <div className="simulation-workbench-container">
+            <div className="simulation-workbench">
+              <section
+                className="simulation-stack simulation-actions"
+                aria-label="Tác động lên nông trại"
+              >
+                <div className="simulation-section-heading">
+                  <h2>Tác động lên nông trại</h2>
+                </div>
+                <div className="panel simulation-reading-strip">
+                  <div className="simulation-strip-heading">
+                    <strong>Số đo mới nhất</strong>
+                    <a href={`#${readingsId}`}>Xem tất cả</a>
+                  </div>
+                  {telemetry ? (
+                    <dl>
+                      {actionReadings.map(({ key, label, unit, decimals }) => (
+                        <div key={key}>
+                          <dt>{label}</dt>
+                          <dd>
+                            {formatReading(telemetry.sensors[key], decimals)}{" "}
+                            <small>{unit}</small>
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                  ) : (
+                    <p className="simulation-strip-empty">
+                      Chưa nhận được số đo
+                    </p>
+                  )}
+                </div>
+                <ControlPanel
+                  key={simulationId}
+                  farm={{
+                    status: uiStatus ?? "ready",
+                    weather: simulation.farm_config.weather,
+                  }}
+                  simulationId={simulationId}
+                  disabled={!canControl}
+                />
+              </section>
+              <section
+                className="simulation-stack simulation-readings"
+                id={readingsId}
+                aria-label="Số đo của phiên"
+              >
+                <div className="simulation-section-heading">
+                  <h2>Số đo của phiên</h2>
+                  {!telemetry && <span>Chưa nhận được số đo</span>}
+                </div>
+                <div className="simulation-sensor-groups">
+                  <SensorGroup
+                    title="Môi trường"
+                    cards={environmentSensors}
+                    values={telemetry?.sensors}
+                  />
+                  <SensorGroup
+                    title="Dinh dưỡng đất"
+                    cards={nutrientSensors}
+                    values={telemetry?.sensors}
+                  />
+                </div>
+              </section>
             </div>
-            <div className="simulation-sensor-groups">
-              <SensorGroup
-                title="Môi trường"
-                cards={environmentSensors}
-                values={telemetry?.sensors}
-              />
-              <SensorGroup
-                title="Dinh dưỡng đất"
-                cards={nutrientSensors}
-                values={telemetry?.sensors}
-              />
-            </div>
-          </section>
-
-          <section
-            className="simulation-stack"
-            aria-label="Tác động lên nông trại"
-          >
-            <div className="simulation-section-heading">
-              <h2>Tác động lên nông trại</h2>
-            </div>
-            <ControlPanel
-              key={simulationId}
-              farm={{
-                status: uiStatus ?? "ready",
-                weather: simulation.farm_config.weather,
-              }}
-              simulationId={simulationId}
-              disabled={!canControl}
-            />
-          </section>
+          </div>
         </>
       ) : (
         <section className="panel simulation-empty" aria-busy={loading}>

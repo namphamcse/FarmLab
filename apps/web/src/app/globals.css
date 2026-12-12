@@ -2556,6 +2556,133 @@ td,
 }
 .simulation-details dd { overflow-wrap: anywhere; }
 .simulation-section-heading h2 { font-size: 1.15rem; }
+.simulation-workbench-container {
+  container: simulation-workbench / inline-size;
+}
+.simulation-workbench {
+  display: grid;
+  grid-template-areas: "actions" "readings";
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 18px;
+}
+.simulation-actions { grid-area: actions; }
+.simulation-actions > .control-stack {
+  gap: 14px;
+  margin-bottom: 0;
+}
+.simulation-actions .control-grid,
+.simulation-actions .form-grid {
+  gap: 12px;
+}
+.simulation-actions :is(.control-card, .weather-panel) {
+  padding: 16px 18px;
+}
+.simulation-actions .control-card {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  align-content: start;
+  gap: 2px 10px;
+}
+.simulation-actions .control-card > .sensor-icon {
+  grid-row: span 2;
+  width: 34px;
+  height: 34px;
+  margin: 0;
+}
+.simulation-actions .control-card > .sensor-icon svg {
+  width: 19px;
+  height: 19px;
+}
+.simulation-actions .control-card > .muted {
+  margin-top: 0;
+  line-height: 1.45;
+}
+.simulation-actions .control-card form {
+  grid-column: 1 / -1;
+  gap: 11px;
+  margin-top: 12px;
+}
+.simulation-actions .amount-presets { flex-wrap: wrap; }
+.simulation-actions .amount-presets button {
+  min-height: 36px;
+  padding: 4px 12px;
+}
+.simulation-actions .weather-options {
+  gap: 8px;
+  margin-top: 12px;
+}
+.simulation-actions .weather-option {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  align-content: start;
+  gap: 2px 8px;
+  padding: 10px;
+}
+.simulation-actions .weather-option > svg:first-child {
+  grid-row: span 2;
+  width: 18px;
+  height: 18px;
+}
+.simulation-actions .weather-option > strong { padding-right: 13px; }
+.simulation-actions .weather-check {
+  top: 8px;
+  right: 8px;
+  width: 13px;
+  height: 13px;
+}
+.simulation-readings {
+  grid-area: readings;
+  scroll-margin-top: 12px;
+}
+.simulation-reading-strip {
+  position: sticky;
+  z-index: 5;
+  top: 0;
+  padding: 8px 12px 10px;
+  border-color: #cfded2;
+  background: #f3f8f4;
+  box-shadow: 0 4px 12px #183d2e15;
+}
+.simulation-strip-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 0.8125rem;
+}
+.simulation-strip-heading a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  color: var(--green-dark);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.simulation-reading-strip dl {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px 8px;
+}
+.simulation-reading-strip dt,
+.simulation-strip-empty {
+  color: #4f665a;
+  font-size: 0.75rem;
+}
+.simulation-reading-strip dd {
+  color: #193f30;
+  font-size: 0.9375rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.simulation-reading-strip dd small {
+  font-size: 0.6875rem;
+  font-weight: 500;
+}
+.simulation-actions .control-stack :is(button, input, select) {
+  scroll-margin-top: 132px;
+}
 .simulation-sensor-groups {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
@@ -2608,6 +2735,42 @@ td,
 }
 .simulation-feedback { flex-wrap: wrap; }
 .simulation-feedback > span { flex: 1; }
+
+@container simulation-workbench (min-width: 560px) {
+  .simulation-reading-strip dl { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+}
+@container simulation-workbench (min-width: 780px) {
+  .simulation-workbench {
+    grid-template-areas: "readings actions";
+    grid-template-columns: minmax(320px, 6fr) minmax(0, 7fr);
+    gap: 20px;
+  }
+  .simulation-readings {
+    position: sticky;
+    top: 12px;
+    max-height: calc(100dvh - 24px);
+    overflow-y: auto;
+  }
+  .simulation-reading-strip { display: none; }
+  .simulation-actions .control-stack :is(button, input, select) {
+    scroll-margin-top: 12px;
+  }
+  .simulation-sensor-groups,
+  .simulation-actions .control-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .simulation-sensors:last-child .simulation-sensor-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .simulation-actions .weather-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container simulation-workbench (min-width: 1000px) {
+  .simulation-actions .control-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 
 @media (max-width: 980px) {
   .simulation-picker-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
