@@ -139,6 +139,77 @@ it("opens the current session of the farm clicked in the list", async () => {
   expect(fetcher.mock.calls.some(([url]) => url.includes(other.id + "/simulations"))).toBe(false);
 });
 
+it("shows system summary and all live farms in the Overview tab", async () => {
+  const farmA = {
+    id: "farm-1",
+    name: "Vườn số 1",
+    area_m2: 100,
+    weather: "sunny",
+    soil: { type: "loam", initial_moisture_percent: 32 },
+    simulation: { speed_multiplier: 60, random_seed: 1 },
+    open_run: { status: "RUNNING", worker_id: "worker_01", has_pending_command: false },
+  };
+  const farmB = {
+    id: "farm-2",
+    name: "Vườn số 2",
+    area_m2: 250,
+    weather: "rainy",
+    soil: { type: "clay", initial_moisture_percent: 40 },
+    simulation: { speed_multiplier: 360, random_seed: 2 },
+    open_run: { status: "RUNNING", worker_id: "worker_02", has_pending_command: false },
+  };
+  const runB = "run-b-id";
+  const date = "2026-10-24T12:00:00Z";
+  const fetcher = vi.fn(async (url: string) => {
+    switch (new URL(url).pathname) {
+      case "/api/farms":
+        return Response.json({ items: [farmA, farmB], total: 2 });
+      case `/api/farms/${farmB.id}/simulations`:
+        return Response.json({
+          items: [{ simulation_id: runB, status: "RUNNING", created_at: date }],
+          total: 1,
+        });
+      case `/api/simulations/${runB}`:
+        return Response.json({
+          simulation_id: runB,
+          farm_id: farmB.id,
+          farm_config: farmB,
+          status: "RUNNING",
+          worker_id: "worker_02",
+          initial_simulated_time: date,
+        });
+      case `/api/simulations/${runB}/actions`:
+        return Response.json({ items: [], total: 0 });
+      default:
+        throw new Error(`Unexpected request ${url}`);
+    }
+  });
+  vi.stubGlobal("fetch", fetcher);
+  render(<FarmWorkspace demo={false} />);
+  await screen.findByRole("button", { name: farmA.name });
+
+  fireEvent.click(screen.getByRole("button", { name: /^Tổng quan/ }));
+
+  const summary = within(screen.getByRole("region", { name: "Tổng quan hệ thống" }));
+  expect(summary.getByText("Tổng nông trại")).toBeDefined();
+  expect(summary.getByText("Phiên đang chạy")).toBeDefined();
+  expect(summary.getByText("350")).toBeDefined();
+
+  const overviewList = within(screen.getByRole("region", { name: "Danh sách nông trại" }));
+  expect(overviewList.getByRole("heading", { name: farmA.name })).toBeDefined();
+  expect(overviewList.getByRole("heading", { name: farmB.name })).toBeDefined();
+  expect(overviewList.getByText("worker_01")).toBeDefined();
+  expect(overviewList.getByText("worker_02")).toBeDefined();
+
+  const farmBCard = within(
+    overviewList.getByRole("heading", { name: farmB.name }).closest("article")!,
+  );
+  expect(farmBCard.getByRole<HTMLButtonElement>("button", { name: "Sửa" }).disabled).toBe(true);
+  fireEvent.click(farmBCard.getByRole("button", { name: "Điều khiển" }));
+  await screen.findByRole("region", { name: "Phiên mô phỏng" });
+  expect(screen.getByLabelText<HTMLSelectElement>("Chọn nông trại").value).toBe(farmB.id);
+});
+
 it("creates a farm through the API and loads it again after remounting", async () => {
   let rows: unknown[] = [];
   const fetcher = vi.fn(async (_url: string, options: RequestInit) => {

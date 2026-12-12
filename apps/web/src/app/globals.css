@@ -3147,3 +3147,65 @@ td,
     margin-bottom: 7px;
   }
 }
+
+.overview-farms-panel {
+  padding: 24px 25px;
+}
+.overview-farm-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 18px;
+}
+.overview-farm-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 18px;
+  border: 1px solid #e6ede8;
+  border-radius: 14px;
+  background: #fbfdfb;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+.overview-farm-item.active {
+  border-color: #c5ddce;
+  background: #f5faf6;
+}
+.overview-farm-info {
+  min-width: 0;
+}
+.overview-farm-info p {
+  margin-top: 4px;
+  font-size: 0.875rem;
+}
+.overview-farm-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+}
+.overview-farm-title h3 {
+  font-size: 1rem;
+  font-weight: 700;
+  color: #1f3328;
+}
+.overview-farm-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex-shrink: 0;
+}
+@media (max-width: 760px) {
+  .overview-farms-panel {
+    padding: 18px;
+  }
+  .overview-farm-item {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .overview-farm-actions {
+    width: 100%;
+  }
+}

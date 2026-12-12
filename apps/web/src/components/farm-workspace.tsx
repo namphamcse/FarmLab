@@ -78,9 +78,18 @@ export function FarmWorkspace({ demo = true }: { demo?: boolean }) {
   const [resetConfirm, setResetConfirm] = useState(false);
   const farm = farms.find((item) => item.id === selectedId) ?? farms[0];
   const activeCount = farms.filter((item) => item.status === "running").length;
+  const pausedCount = farms.filter((item) => item.status === "paused").length;
   const ownedCount = farms.filter(
     (item) => item.status === "running" || item.status === "paused",
   ).length;
+  const assignedWorkers = new Set(
+    farms.map((item) => item.worker).filter((worker): worker is string => Boolean(worker)),
+  ).size;
+  const assignedFarmsCount = farms.filter((item) => Boolean(item.worker)).length;
+  const totalArea = farms.reduce((total, item) => total + item.area, 0);
+  const formattedTotalArea = new Intl.NumberFormat("vi-VN", {
+    maximumFractionDigits: 2,
+  }).format(totalArea);
   const farmActivities = activities.filter(
     (activity) => activity.farmId === farm?.id,
   );
@@ -422,43 +431,140 @@ export function FarmWorkspace({ demo = true }: { demo?: boolean }) {
             </div>
           )}
 
-          {!demo && view === "overview" && farm && (
-            <section className="panel history-panel">
-              <h2>{farm.name}</h2>
-              <p>
-                {farm.area} m² · {soilLabels[farm.soil]} ·{" "}
-                {weatherLabels[farm.weather]}
-              </p>
-              <p className="muted">
-                Độ ẩm ban đầu {farm.moisture}% · Tốc độ {farm.speed}× · Seed{" "}
-                {farm.seed}
-              </p>
-              <div className="table-toolbar">
-                <button
-                  className="button primary"
-                  onClick={() => navigate("controls")}
-                >
-                  Điều khiển mô phỏng
-                </button>
-                <button
-                  className="button secondary"
-                  disabled={isFarmEditLocked(farm)}
-                  onClick={() => setForm(farm)}
-                >
-                  Sửa nông trại
-                </button>
-                <button
-                  className="button secondary"
-                  onClick={() => navigate("history")}
-                >
-                  Xem lịch sử
-                </button>
-              </div>
-            </section>
+          {!demo && view === "overview" && farms.length > 0 && (
+            <>
+              <section className="summary-grid" aria-label="Tổng quan hệ thống">
+                <Summary
+                  icon="leaf"
+                  color="green"
+                  label="Tổng nông trại"
+                  value={String(farms.length).padStart(2, "0")}
+                  note={
+                    pausedCount > 0
+                      ? `${pausedCount} phiên đang tạm dừng`
+                      : "Môi trường đang quản lý"
+                  }
+                />
+                <Summary
+                  icon="play"
+                  color="blue"
+                  label="Phiên đang chạy"
+                  value={String(activeCount).padStart(2, "0")}
+                  note={
+                    ownedCount > 0
+                      ? `${ownedCount} phiên đang mở`
+                      : "Chưa có phiên chạy"
+                  }
+                />
+                <Summary
+                  icon="server"
+                  color="purple"
+                  label="Worker phụ trách"
+                  value={String(assignedWorkers).padStart(2, "0")}
+                  note={
+                    assignedFarmsCount > 0
+                      ? `${assignedFarmsCount} nông trại đã gán Worker`
+                      : "Chưa gán Worker"
+                  }
+                />
+                <Summary
+                  icon="grid"
+                  color="orange"
+                  label="Tổng diện tích"
+                  value={formattedTotalArea}
+                  unit="m²"
+                  note="Trên tất cả nông trại"
+                />
+              </section>
+              <section
+                className="panel overview-farms-panel"
+                aria-label="Danh sách nông trại"
+              >
+                <div className="panel-heading">
+                  <div>
+                    <h2>Nông trại & phiên hoạt động</h2>
+                    <p className="muted">
+                      Theo dõi trạng thái các nông trại và mở nhanh phiên điều
+                      khiển.
+                    </p>
+                  </div>
+                  <span className="tag">{farms.length} nông trại</span>
+                </div>
+                <div className="overview-farm-list">
+                  {farms.map((item) => {
+                    const locked = isFarmEditLocked(item);
+                    return (
+                      <article
+                        key={item.id}
+                        className={`overview-farm-item${farm?.id === item.id ? " active" : ""}`}
+                      >
+                        <div className="overview-farm-info">
+                          <div className="overview-farm-title">
+                            <h3>{item.name}</h3>
+                            <span
+                              className={`badge ${item.hasPendingCommand ? "ready" : item.status}`}
+                            >
+                              <i />
+                              {item.hasPendingCommand
+                                ? "Đang chờ lệnh"
+                                : statusLabels[item.status]}
+                            </span>
+                            {item.worker && (
+                              <span className="tag mono">{item.worker}</span>
+                            )}
+                          </div>
+                          <p>
+                            {item.area} m² · {soilLabels[item.soil]} ·{" "}
+                            {weatherLabels[item.weather]}
+                          </p>
+                          <p className="muted">
+                            Độ ẩm ban đầu {item.moisture}% · Tốc độ {item.speed}×
+                            · Seed {item.seed}
+                          </p>
+                        </div>
+                        <div className="overview-farm-actions">
+                          <button
+                            className="button primary small-button"
+                            onClick={() => {
+                              setSelectedId(item.id);
+                              setWorkerRun(undefined);
+                              navigate("controls");
+                            }}
+                          >
+                            Điều khiển
+                          </button>
+                          <button
+                            className="button secondary small-button"
+                            onClick={() => {
+                              setSelectedId(item.id);
+                              navigate("history");
+                            }}
+                          >
+                            Lịch sử
+                          </button>
+                          <button
+                            className="button secondary small-button"
+                            disabled={locked}
+                            title={
+                              locked
+                                ? "Chờ lệnh hoàn tất và dừng phiên đang chạy trước khi sửa"
+                                : "Chỉnh sửa nông trại"
+                            }
+                            onClick={() => setForm(item)}
+                          >
+                            Sửa
+                          </button>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              </section>
+            </>
           )}
           {!demo &&
             view === "overview" &&
-            !farm &&
+            farms.length === 0 &&
             !loadingFarms &&
             !farmError && <p className="notice">Chưa có nông trại.</p>}
           {!demo && view === "controls" &&
