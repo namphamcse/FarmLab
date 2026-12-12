@@ -61,6 +61,7 @@ export function FarmWorkspace({ demo = true }: { demo?: boolean }) {
   const [form, setForm] = useState<"new" | Farm | null>(null);
   const [toast, setToastState] = useState<{ message: string } | null>(null);
   const sidebar = useRef<HTMLElement>(null);
+  const pageTitle = useRef<HTMLHeadingElement>(null);
   function setToast(message: string) {
     // A new notification must restart the timer even when its text is identical.
     setToastState(message ? { message } : null);
@@ -360,7 +361,7 @@ export function FarmWorkspace({ demo = true }: { demo?: boolean }) {
               <div className="eyebrow">
                 VIRTUAL FARM LAB <span>/</span> WORKSPACE
               </div>
-              <h1>
+              <h1 ref={pageTitle} tabIndex={-1}>
                 {title}
                 {view === "overview" && (
                   <span className="heading-leaf">
@@ -441,31 +442,18 @@ export function FarmWorkspace({ demo = true }: { demo?: boolean }) {
             !farmError && <p className="notice">Chưa có nông trại.</p>}
           {!demo && view === "controls" &&
             (farm ? (
-              <>
-                <section className="panel control-card">
-                  <label>
-                    Chọn nông trại
-                    <select
-                      value={farm.id}
-                      onChange={(event) => {
-                        setSelectedId(event.target.value);
-                        setWorkerRun(undefined);
-                      }}
-                    >
-                      {farms.map((item) => (
-                        <option key={item.id} value={item.id}>{item.name}</option>
-                      ))}
-                    </select>
-                  </label>
-                </section>
-                <FarmSimulationControls
-                  key={farm.id}
-                  farmId={farm.id}
-                  initialSimulationId={
-                    workerRun?.farmId === farm.id ? workerRun.simulationId : undefined
-                  }
-                />
-              </>
+              <FarmSimulationControls
+                key={farm.id}
+                farmId={farm.id}
+                farms={farms}
+                onFarmSelected={(farmId) => {
+                  setSelectedId(farmId);
+                  setWorkerRun(undefined);
+                }}
+                initialSimulationId={
+                  workerRun?.farmId === farm.id ? workerRun.simulationId : undefined
+                }
+              />
             ) : (
               <p className="notice">
                 {farmError || (loadingFarms ? "Đang tải nông trại…" : "Tạo một nông trại để bắt đầu mô phỏng.")}
@@ -846,6 +834,12 @@ export function FarmWorkspace({ demo = true }: { demo?: boolean }) {
                 onSelect={(item) => {
                   setSelectedId(item.id);
                   navigate("overview");
+                }}
+                onControl={(item) => {
+                  setSelectedId(item.id);
+                  setWorkerRun(undefined);
+                  navigate("controls");
+                  requestAnimationFrame(() => pageTitle.current?.focus());
                 }}
                 onEdit={setForm}
                 onCreate={() => setForm("new")}

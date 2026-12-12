@@ -5,12 +5,13 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { FarmWorkspace } from "@/components/farm-workspace";
 import { LiveHistory } from "@/features/history/components/live-history";
 import type { CreateActionRequest } from "@/features/farm-control/types";
 import { initialFarms } from "@/lib/demo-data";
 
+beforeEach(() => vi.stubGlobal("WebSocket", undefined));
 afterEach(() => vi.unstubAllGlobals());
 
 it("starts a real farm session from the workspace and sends all three actions to it", async () => {
@@ -62,8 +63,7 @@ it("starts a real farm session from the workspace and sends all three actions to
   });
   vi.stubGlobal("fetch", fetcher);
   render(<FarmWorkspace demo={false} />);
-  await screen.findByRole("heading", { name: farm.name });
-  fireEvent.click(screen.getByRole("button", { name: "Điều khiển" }));
+  fireEvent.click(await screen.findByRole("button", { name: farm.name }));
   const start = screen.getByRole<HTMLButtonElement>("button", { name: "Tạo và bắt đầu phiên" });
   await waitFor(() => expect(start.disabled).toBe(false));
   fireEvent.click(start);
@@ -77,6 +77,50 @@ it("starts a real farm session from the workspace and sends all three actions to
   await waitFor(() => expect(rain.getAttribute("aria-pressed")).toBe("true"));
   expect(requests.map((item) => item.type)).toEqual(["IRRIGATE", "FERTILIZE", "CHANGE_WEATHER"]);
   expect(new Set(requests.map((item) => item.command_id)).size).toBe(3);
+});
+
+it("opens the current session of the farm clicked in the list", async () => {
+  const farm = {
+    id: "c1d83f9f-f078-4c42-b514-445ea19802b6",
+    name: "Vườn rau",
+    area_m2: 100,
+    weather: "sunny",
+    soil: { type: "loam", initial_moisture_percent: 30 },
+    simulation: { speed_multiplier: 60, random_seed: 42 },
+  };
+  const other = { ...farm, id: "farm-a", name: "Farm A" };
+  const open = "5d04a714-d2f3-4989-b414-a6eafb7bb240";
+  const date = "2026-10-24T12:00:00Z";
+  const fetcher = vi.fn(async (url: string) => {
+    switch (new URL(url).pathname) {
+      case "/api/farms":
+        return Response.json({ items: [other, farm], total: 2 });
+      case `/api/farms/${farm.id}/simulations`:
+        return Response.json({ items: [
+          { simulation_id: "stopped-run", status: "STOPPED", created_at: date },
+          { simulation_id: open, status: "RUNNING", created_at: date },
+        ], total: 2 });
+      case `/api/simulations/${open}`:
+        return Response.json({
+          simulation_id: open, farm_id: farm.id, farm_config: farm,
+          status: "RUNNING", worker_id: "worker_01", initial_simulated_time: date,
+        });
+      case `/api/simulations/${open}/actions`:
+        return Response.json({ items: [], total: 0 });
+      default:
+        throw new Error(`Unexpected request ${url}`);
+    }
+  });
+  vi.stubGlobal("fetch", fetcher);
+  render(<FarmWorkspace demo={false} />);
+
+  fireEvent.click(await screen.findByRole("button", { name: farm.name }));
+  const session = await screen.findByRole("region", { name: "Phiên mô phỏng" });
+  expect(screen.getByLabelText<HTMLSelectElement>("Chọn nông trại").value).toBe(farm.id);
+  expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "Phiên mô phỏng" }).value).toBe(open);
+  expect(within(session).getByText("Đang chạy")).toBeDefined();
+  expect(within(session).getByRole("button", { name: "Tạm dừng" })).toBeDefined();
+  expect(fetcher.mock.calls.some(([url]) => url.includes(other.id + "/simulations"))).toBe(false);
 });
 
 it("creates a farm through the API and loads it again after remounting", async () => {

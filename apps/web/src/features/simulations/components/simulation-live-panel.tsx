@@ -1,39 +1,153 @@
-"use client";
+﻿"use client";
 
 import { Icon, type IconName } from "@/components/icon";
 import { ControlPanel } from "@/features/farm-control/components/control-panel";
-import type { RunStatus } from "@/lib/demo-data";
+import { statusLabels, type RunStatus } from "@/lib/demo-data";
 import type { WsConnectionState } from "@/lib/websocket";
 import { useSimulation } from "../hooks/use-simulation";
-import type { ApiRunStatus, SimulationDetail } from "../types";
+import type { SensorValues, SimulationDetail } from "../types";
 
-const runStatusLabels: Record<ApiRunStatus, string> = {
-  READY: "Sẵn sàng (READY)",
-  RUNNING: "Đang chạy (RUNNING)",
-  PAUSED: "Tạm dừng (PAUSED)",
-  STOPPED: "Đã dừng (STOPPED)",
+const connectionLabels: Record<WsConnectionState, string> = {
+  idle: "Chưa kết nối",
+  connecting: "Đang kết nối",
+  connected: "Trực tiếp",
+  reconnecting: "Đang kết nối lại",
+  closed: "Mất kết nối",
 };
 
-const runStatusBadgeClass: Record<ApiRunStatus, string> = {
-  READY: "ready",
-  RUNNING: "running",
-  PAUSED: "paused",
-  STOPPED: "stopped",
+type SensorCard = {
+  key: keyof SensorValues;
+  label: string;
+  unit: string;
+  icon: IconName;
+  color: string;
+  decimals: number;
 };
 
-const wsStatusLabels: Record<WsConnectionState, string> = {
-  idle: "Chưa kết nối WS",
-  connecting: "Đang kết nối WS...",
-  connected: "Realtime WS · Đã kết nối",
-  reconnecting: "Mất kết nối WS · Đang kết nối lại...",
-  closed: "WS đã đóng",
-};
+const environmentSensors: SensorCard[] = [
+  {
+    key: "soil_moisture_percent",
+    label: "Độ ẩm đất",
+    unit: "%",
+    icon: "water",
+    color: "blue",
+    decimals: 1,
+  },
+  {
+    key: "temperature_c",
+    label: "Nhiệt độ",
+    unit: "°C",
+    icon: "temp",
+    color: "orange",
+    decimals: 1,
+  },
+  {
+    key: "air_humidity_percent",
+    label: "Độ ẩm không khí",
+    unit: "%",
+    icon: "cloud",
+    color: "blue",
+    decimals: 1,
+  },
+  {
+    key: "light_lux",
+    label: "Ánh sáng",
+    unit: "lux",
+    icon: "sun",
+    color: "orange",
+    decimals: 0,
+  },
+  {
+    key: "rainfall_mm_h",
+    label: "Lượng mưa",
+    unit: "mm/h",
+    icon: "water",
+    color: "blue",
+    decimals: 2,
+  },
+  {
+    key: "wind_speed_m_s",
+    label: "Tốc độ gió",
+    unit: "m/s",
+    icon: "wind",
+    color: "green",
+    decimals: 2,
+  },
+];
 
-function formatUtcDisplay(iso: string | null | undefined): string {
+const nutrientSensors: SensorCard[] = [
+  {
+    key: "nitrogen_mg_kg",
+    label: "Nitơ (N)",
+    unit: "mg/kg",
+    icon: "leaf",
+    color: "green",
+    decimals: 1,
+  },
+  {
+    key: "phosphorus_mg_kg",
+    label: "Phốt pho (P)",
+    unit: "mg/kg",
+    icon: "leaf",
+    color: "purple",
+    decimals: 1,
+  },
+  {
+    key: "potassium_mg_kg",
+    label: "Kali (K)",
+    unit: "mg/kg",
+    icon: "leaf",
+    color: "orange",
+    decimals: 1,
+  },
+];
+
+function formatSimulatedTime(iso: string | undefined) {
   if (!iso) return "—";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString("vi-VN", { hour12: false });
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return new Intl.DateTimeFormat("vi-VN", {
+    dateStyle: "short",
+    timeStyle: "medium",
+    timeZone: "UTC",
+  }).format(date);
+}
+
+function SensorGroup({
+  title,
+  cards,
+  values,
+}: {
+  title: string;
+  cards: SensorCard[];
+  values: SensorValues | undefined;
+}) {
+  return (
+    <section className="panel simulation-sensors">
+      <h3>{title}</h3>
+      <dl className="simulation-sensor-grid">
+        {cards.map(({ key, label, unit, icon, color, decimals }) => (
+          <div className="simulation-sensor-card" key={key}>
+            <dt>
+              <span className={`sensor-icon ${color}`}>
+                <Icon name={icon} size={16} />
+              </span>
+              {label}
+            </dt>
+            <dd>
+              {values
+                ? values[key].toLocaleString("vi-VN", {
+                    minimumFractionDigits: decimals,
+                    maximumFractionDigits: decimals,
+                  })
+                : "—"}
+              <small>{unit}</small>
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
 }
 
 export interface SimulationLivePanelProps {
@@ -52,7 +166,6 @@ export function SimulationLivePanel({
     error,
     retryableCommand,
     connectionState,
-    wsError,
     refresh,
     start,
     pause,
@@ -63,350 +176,262 @@ export function SimulationLivePanel({
 
   if (!simulationId) {
     return (
-      <section className="panel">
-        <div className="empty-state">
-          <Icon name="sliders" size={28} />
-          <h3>Chưa chọn phiên mô phỏng</h3>
-          <p>
-            Nhập <code>farm_id</code> để khởi tạo phiên mới hoặc nhập{" "}
-            <code>simulation_id</code> hiện có để theo dõi trực tiếp qua
-            WebSocket.
-          </p>
-        </div>
+      <section className="panel simulation-empty">
+        <span className="sensor-icon green">
+          <Icon name="sliders" size={23} />
+        </span>
+        <h2>Chưa chọn phiên mô phỏng</h2>
+        <p>Tạo phiên cho một nông trại hoặc mở bằng mã phiên.</p>
       </section>
     );
   }
 
   const hasPending = Boolean(simulation?.pending_command_id);
-  const status = simulation?.status ?? null;
-  const sensors = simulation?.latest_telemetry?.sensors ?? null;
-
-  const canStart = status === "READY" && !hasPending && !actionBusy;
-  const canPause = status === "RUNNING" && !hasPending && !actionBusy;
-  const canResume = status === "PAUSED" && !hasPending && !actionBusy;
-  const canStop =
-    (status === "RUNNING" ||
-      status === "PAUSED" ||
-      (status === "READY" && hasPending)) &&
-    !actionBusy;
-  const canReset = status === "STOPPED" && !hasPending && !actionBusy;
-
-  const sensorCards: {
-    key: string;
-    label: string;
-    value: string;
-    unit: string;
-    icon: IconName;
-  }[] = [
-    {
-      key: "soil_moisture_percent",
-      label: "Độ ẩm đất",
-      value: sensors ? sensors.soil_moisture_percent.toFixed(1) : "—",
-      unit: "%",
-      icon: "water",
-    },
-    {
-      key: "temperature_c",
-      label: "Nhiệt độ không khí",
-      value: sensors ? sensors.temperature_c.toFixed(1) : "—",
-      unit: "°C",
-      icon: "temp",
-    },
-    {
-      key: "air_humidity_percent",
-      label: "Độ ẩm không khí",
-      value: sensors ? sensors.air_humidity_percent.toFixed(1) : "—",
-      unit: "%",
-      icon: "cloud",
-    },
-    {
-      key: "light_lux",
-      label: "Cường độ ánh sáng",
-      value: sensors ? Math.round(sensors.light_lux).toLocaleString("vi-VN") : "—",
-      unit: "lux",
-      icon: "sun",
-    },
-    {
-      key: "rainfall_mm_h",
-      label: "Lượng mưa",
-      value: sensors ? sensors.rainfall_mm_h.toFixed(2) : "—",
-      unit: "mm/h",
-      icon: "water",
-    },
-    {
-      key: "wind_speed_m_s",
-      label: "Tốc độ gió",
-      value: sensors ? sensors.wind_speed_m_s.toFixed(2) : "—",
-      unit: "m/s",
-      icon: "wind",
-    },
-    {
-      key: "nitrogen_mg_kg",
-      label: "Nitrogen (N)",
-      value: sensors ? sensors.nitrogen_mg_kg.toFixed(1) : "—",
-      unit: "mg/kg",
-      icon: "leaf",
-    },
-    {
-      key: "phosphorus_mg_kg",
-      label: "Phosphorus (P)",
-      value: sensors ? sensors.phosphorus_mg_kg.toFixed(1) : "—",
-      unit: "mg/kg",
-      icon: "leaf",
-    },
-    {
-      key: "potassium_mg_kg",
-      label: "Potassium (K)",
-      value: sensors ? sensors.potassium_mg_kg.toFixed(1) : "—",
-      unit: "mg/kg",
-      icon: "leaf",
-    },
-  ];
+  const status = simulation?.status;
+  const uiStatus = status?.toLowerCase() as RunStatus | undefined;
+  const telemetry = simulation?.latest_telemetry;
+  const canControl = !hasPending && !actionBusy;
+  const showStop =
+    status === "RUNNING" ||
+    status === "PAUSED" ||
+    (status === "READY" && hasPending);
+  const refreshButton = (
+    <button
+      type="button"
+      className="button secondary small-button"
+      onClick={() => void refresh()}
+      disabled={loading}
+    >
+      <Icon name="reset" size={15} />
+      {loading ? "Đang tải…" : "Làm mới số đo"}
+    </button>
+  );
 
   return (
-    <div className="control-stack">
-      {connectionState === "reconnecting" && (
-        <div className="notice" role="status">
-          <Icon name="info" size={18} />
-          <span>
-            {wsError ??
-              "Đang tự động kết nối lại WebSocket; trạng thái mới nhất sẽ được đồng bộ lại qua REST API ngay khi kết nối thành công."}
-          </span>
-        </div>
-      )}
-
+    <div className="simulation-stack">
       {error && (
-        <div className="notice" role="alert">
+        <div className="notice warning simulation-feedback" role="alert">
           <Icon name="info" size={18} />
-          <div className="flex flex-wrap items-center justify-between gap-3 full">
-            <span>
-              <strong>Lỗi:</strong> {error}
-            </span>
-            {retryableCommand && (
-              <button
-                type="button"
-                className="button secondary small-button"
-                disabled={actionBusy}
-                onClick={() => {
-                  const { action, commandId } = retryableCommand;
-                  if (action === "start") void start(commandId);
-                  else if (action === "pause") void pause(commandId);
-                  else if (action === "resume") void resume(commandId);
-                  else void stop(commandId);
-                }}
-              >
-                <Icon name="reset" size={15} />
-                Thử lại cùng command_id
-              </button>
-            )}
-          </div>
-        </div>
-      )}
-
-      <section className="panel">
-        <div className="panel-heading flex-wrap gap-3">
-          <div>
-            <h2>
-              Phiên mô phỏng{" "}
-              <span className="mono">{simulationId.slice(0, 8)}…</span>
-            </h2>
-            <p className="muted mono text-xs break-all">
-              simulation_id: {simulationId}
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {status && (
-              <span className={`badge ${runStatusBadgeClass[status]}`}>
-                <i />
-                {runStatusLabels[status]}
-              </span>
-            )}
-            <span
-              className={`badge ${
-                connectionState === "connected"
-                  ? "running"
-                  : connectionState === "reconnecting"
-                    ? "paused"
-                    : "ready"
-              }`}
-            >
-              <i />
-              {wsStatusLabels[connectionState]}
-            </span>
+          <span>{error}</span>
+          {retryableCommand && (
             <button
               type="button"
               className="button secondary small-button"
-              onClick={() => void refresh()}
-              disabled={loading}
+              disabled={actionBusy}
+              onClick={() => {
+                const { action, commandId } = retryableCommand;
+                const actions = { start, pause, resume, stop };
+                void actions[action](commandId);
+              }}
             >
-              <Icon name="clock" size={15} />
-              {loading ? "Đang tải..." : "Làm mới REST"}
+              Thử lại lệnh
             </button>
-          </div>
+          )}
         </div>
+      )}
 
-        {loading && !simulation ? (
-          <p className="muted mt-4">Đang tải dữ liệu phiên mô phỏng từ API...</p>
-        ) : simulation ? (
-          <div className="mt-4 space-y-4">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 text-sm">
-              <div className="rounded-lg border border-[#e7ece8] bg-[#f6f8f7] p-3">
-                <div className="muted text-xs">Nông trại (Snapshot)</div>
-                <strong className="block mt-1">
-                  {simulation.farm_config.name}
-                </strong>
-                <span className="muted text-xs mono break-all">
-                  {simulation.farm_id}
-                </span>
-              </div>
-              <div className="rounded-lg border border-[#e7ece8] bg-[#f6f8f7] p-3">
-                <div className="muted text-xs">Worker phụ trách</div>
-                <strong className="block mt-1 mono">
-                  {simulation.worker_id ?? "Chưa gán (NULL)"}
-                </strong>
-                <span className="muted text-xs">
-                  Tốc độ: {simulation.farm_config.simulation.speed_multiplier}× ·
-                  Seed: {simulation.farm_config.simulation.random_seed}
-                </span>
-              </div>
-              <div className="rounded-lg border border-[#e7ece8] bg-[#f6f8f7] p-3">
-                <div className="muted text-xs">Lệnh đang chờ (Pending)</div>
-                <strong className="block mt-1 mono text-xs break-all">
-                  {simulation.pending_command_id ?? "Không có"}
-                </strong>
-                {simulation.stop_reason && (
-                  <span className="muted text-xs">
-                    Lý do dừng: <code>{simulation.stop_reason}</code>
+      {simulation ? (
+        <>
+          <section
+            className="panel simulation-summary"
+            aria-label="Phiên mô phỏng"
+          >
+            <div className="simulation-hero">
+              <div className="simulation-hero-header">
+                <div>
+                  <div className="simulation-run-id">
+                    <Icon name="leaf" size={16} /> Phiên{" "}
+                    {simulationId.slice(0, 8)}
+                  </div>
+                  <h2>{simulation.farm_config.name}</h2>
+                </div>
+                <div className="simulation-statuses">
+                  {uiStatus && (
+                    <span className={`badge ${uiStatus}`} role="status">
+                      <i /> {statusLabels[uiStatus]}
+                    </span>
+                  )}
+                  <span className={`simulation-connection ${connectionState}`}>
+                    <i /> {connectionLabels[connectionState]}
                   </span>
+                </div>
+              </div>
+
+              <dl className="simulation-meta">
+                <div>
+                  <dt>
+                    <Icon name="clock" size={15} /> Thời gian mô phỏng
+                  </dt>
+                  <dd>
+                    {formatSimulatedTime(
+                      telemetry?.simulated_time ??
+                        simulation.initial_simulated_time,
+                    )}{" "}
+                    <small>UTC</small>
+                  </dd>
+                </div>
+                <div>
+                  <dt>
+                    <Icon name="server" size={15} /> Worker phụ trách
+                  </dt>
+                  <dd>{simulation.worker_id ?? "Chưa gán"}</dd>
+                </div>
+                <div>
+                  <dt>
+                    <Icon name="sliders" size={15} /> Tốc độ mô phỏng
+                  </dt>
+                  <dd>{simulation.farm_config.simulation.speed_multiplier}×</dd>
+                </div>
+              </dl>
+            </div>
+
+            <div className="simulation-toolbar">
+              <div className="simulation-run-actions">
+                {status === "READY" && (
+                  <button
+                    type="button"
+                    className="button primary"
+                    disabled={!canControl}
+                    onClick={() => void start()}
+                  >
+                    <Icon name="play" size={17} /> Bắt đầu
+                  </button>
+                )}
+                {status === "RUNNING" && (
+                  <button
+                    type="button"
+                    className="button secondary"
+                    disabled={!canControl}
+                    onClick={() => void pause()}
+                  >
+                    <Icon name="pause" size={17} /> Tạm dừng
+                  </button>
+                )}
+                {status === "PAUSED" && (
+                  <button
+                    type="button"
+                    className="button primary"
+                    disabled={!canControl}
+                    onClick={() => void resume()}
+                  >
+                    <Icon name="play" size={17} /> Tiếp tục
+                  </button>
+                )}
+                {showStop && (
+                  <button
+                    type="button"
+                    className="button secondary simulation-stop"
+                    disabled={actionBusy}
+                    onClick={() => void stop()}
+                  >
+                    <Icon name="stop" size={17} /> Dừng phiên
+                  </button>
+                )}
+                {status === "STOPPED" && (
+                  <button
+                    type="button"
+                    className="button secondary"
+                    disabled={!canControl}
+                    onClick={() => void reset()}
+                  >
+                    <Icon name="reset" size={17} /> Đặt lại phiên
+                  </button>
                 )}
               </div>
-              <div className="rounded-lg border border-[#e7ece8] bg-[#f6f8f7] p-3">
-                <div className="muted text-xs">Đồng hồ mô phỏng & Sequence</div>
-                <strong className="block mt-1 text-xs">
-                  {formatUtcDisplay(
-                    simulation.latest_telemetry?.simulated_time ??
-                      simulation.initial_simulated_time,
-                  )}
-                </strong>
-                <span className="muted text-xs mono">
-                  Seq telemetry:{" "}
-                  {simulation.latest_telemetry?.sequence ?? "—"} · Seq lifecycle:{" "}
-                  {simulation.last_lifecycle_sequence ?? "—"}
-                </span>
-              </div>
+              {refreshButton}
             </div>
 
             {hasPending && (
-              <div className="notice" role="status">
-                <Icon name="clock" size={18} />
-                <span>
-                  Đang chờ Worker <strong>{simulation.worker_id}</strong> xác
-                  nhận lệnh{" "}
-                  <code className="mono">{simulation.pending_command_id}</code>.
-                  Các nút chuyển trạng thái đang tạm khóa để tránh xung đột.
-                </span>
-              </div>
+              <p className="simulation-pending" role="status">
+                <Icon name="clock" size={17} /> Đang chờ Worker xác nhận lệnh.
+              </p>
             )}
-
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-              <button
-                type="button"
-                className="button primary small-button"
-                disabled={!canStart}
-                onClick={() => void start()}
-              >
-                <Icon name="play" size={15} />
-                Start
-              </button>
-              <button
-                type="button"
-                className="button secondary small-button"
-                disabled={!canPause}
-                onClick={() => void pause()}
-              >
-                <Icon name="pause" size={15} />
-                Pause
-              </button>
-              <button
-                type="button"
-                className="button primary small-button"
-                disabled={!canResume}
-                onClick={() => void resume()}
-              >
-                <Icon name="play" size={15} />
-                Resume
-              </button>
-              <button
-                type="button"
-                className="button secondary small-button"
-                disabled={!canStop}
-                onClick={() => void stop()}
-              >
-                <Icon name="stop" size={15} />
-                Stop
-              </button>
-              <button
-                type="button"
-                className="button secondary small-button"
-                disabled={!canReset}
-                onClick={() => void reset()}
-              >
-                <Icon name="reset" size={15} />
-                Reset (Tạo phiên READY mới)
-              </button>
-            </div>
-          </div>
-        ) : null}
-      </section>
-
-      <section className="panel">
-        <div className="panel-heading">
-          <div>
-            <h2>Thông số cảm biến Realtime (9 chỉ số)</h2>
-            <p className="muted">
-              Cập nhật tự động từ luồng Worker → RabbitMQ → Consumer →
-              PostgreSQL → WebSocket
-            </p>
-          </div>
-          {simulation?.latest_telemetry && (
-            <span className="tag mono">
-              seq #{simulation.latest_telemetry.sequence}
-            </span>
-          )}
-        </div>
-
-        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {sensorCards.map((item) => (
-            <div
-              key={item.key}
-              className="flex items-center gap-3 rounded-xl border border-[#e7ece8] bg-white p-3.5"
-            >
-              <span className="sensor-icon green">
-                <Icon name={item.icon} size={20} />
-              </span>
-              <div>
-                <div className="muted text-xs">{item.label}</div>
-                <div className="text-lg font-semibold">
-                  {item.value}{" "}
-                  <small className="text-xs font-normal text-[#728078]">
-                    {item.unit}
-                  </small>
+            {simulation.stop_reason && (
+              <p className="simulation-pending">
+                <Icon name="info" size={17} />
+                {simulation.stop_reason === "worker_lost"
+                  ? "Phiên đã dừng do mất kết nối Worker."
+                  : "Phiên đã dừng theo yêu cầu."}
+              </p>
+            )}
+            <details className="simulation-details" key={simulationId}>
+              <summary>Chi tiết kỹ thuật</summary>
+              <dl>
+                <div>
+                  <dt>Mã phiên</dt>
+                  <dd>{simulationId}</dd>
                 </div>
-              </div>
+                <div>
+                  <dt>Mã nông trại</dt>
+                  <dd>{simulation.farm_id}</dd>
+                </div>
+                <div>
+                  <dt>Seed</dt>
+                  <dd>{simulation.farm_config.simulation.random_seed}</dd>
+                </div>
+                <div>
+                  <dt>Thứ tự số đo</dt>
+                  <dd>{telemetry?.sequence ?? "—"}</dd>
+                </div>
+                <div>
+                  <dt>Thứ tự vòng đời</dt>
+                  <dd>{simulation.last_lifecycle_sequence ?? "—"}</dd>
+                </div>
+                {simulation.pending_command_id && (
+                  <div>
+                    <dt>Mã lệnh đang chờ</dt>
+                    <dd>{simulation.pending_command_id}</dd>
+                  </div>
+                )}
+              </dl>
+            </details>
+          </section>
+
+          <section className="simulation-stack" aria-label="Số đo của phiên">
+            <div className="simulation-section-heading">
+              <h2>Số đo của phiên</h2>
+              {!telemetry && <span>Chưa nhận được số đo</span>}
             </div>
-          ))}
-        </div>
-      </section>
-      {simulation?.simulation_id === simulationId && (
-        <ControlPanel
-          key={simulationId}
-          farm={{
-            status: simulation.status.toLowerCase() as RunStatus,
-            weather: simulation.farm_config.weather,
-          }}
-          simulationId={simulationId}
-          disabled={hasPending || actionBusy}
-        />
+            <div className="simulation-sensor-groups">
+              <SensorGroup
+                title="Môi trường"
+                cards={environmentSensors}
+                values={telemetry?.sensors}
+              />
+              <SensorGroup
+                title="Dinh dưỡng đất"
+                cards={nutrientSensors}
+                values={telemetry?.sensors}
+              />
+            </div>
+          </section>
+
+          <section
+            className="simulation-stack"
+            aria-label="Tác động lên nông trại"
+          >
+            <div className="simulation-section-heading">
+              <h2>Tác động lên nông trại</h2>
+            </div>
+            <ControlPanel
+              key={simulationId}
+              farm={{
+                status: uiStatus ?? "ready",
+                weather: simulation.farm_config.weather,
+              }}
+              simulationId={simulationId}
+              disabled={!canControl}
+            />
+          </section>
+        </>
+      ) : (
+        <section className="panel simulation-empty" aria-busy={loading}>
+          <span className="sensor-icon green">
+            <Icon name="sliders" size={23} />
+          </span>
+          <h2>{error ? "Không tải được phiên" : "Đang tải phiên mô phỏng…"}</h2>
+          {error && refreshButton}
+        </section>
       )}
     </div>
   );

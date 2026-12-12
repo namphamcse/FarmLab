@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Icon } from "@/components/icon";
+import type { Farm } from "@/lib/demo-data";
 import {
   createFarmSimulation,
   listFarmSimulations,
@@ -12,9 +14,13 @@ import { SimulationLivePanel } from "./simulation-live-panel";
 
 export function FarmSimulationControls({
   farmId,
+  farms,
+  onFarmSelected,
   initialSimulationId,
 }: {
   farmId: string;
+  farms: Pick<Farm, "id" | "name">[];
+  onFarmSelected: (farmId: string) => void;
   initialSimulationId?: string;
 }) {
   const [runs, setRuns] = useState<FarmRunSummary[]>([]);
@@ -82,9 +88,25 @@ export function FarmSimulationControls({
   }
 
   return (
-    <div className="control-stack">
-      <section className="panel control-card">
-        <div className="table-toolbar">
+    <div className="simulation-stack">
+      <section
+        className="panel simulation-picker"
+        aria-label="Chọn nông trại và phiên"
+      >
+        <div className="simulation-picker-row">
+          <label>
+            Chọn nông trại
+            <select
+              value={farmId}
+              onChange={(event) => onFarmSelected(event.target.value)}
+            >
+              {farms.map((farm) => (
+                <option key={farm.id} value={farm.id}>
+                  {farm.name}
+                </option>
+              ))}
+            </select>
+          </label>
           <label>
             Phiên mô phỏng
             <select
@@ -111,26 +133,31 @@ export function FarmSimulationControls({
               ))}
             </select>
           </label>
-          <button
-            className="button primary"
-            type="button"
-            disabled={loading || creating}
-            onClick={() => void create()}
-          >
-            {creating
-              ? "Đang gửi…"
-              : retryId
-                ? "Thử lại tạo phiên"
-                : "Tạo và bắt đầu phiên"}
-          </button>
-          <button
-            className="button secondary"
-            type="button"
-            disabled={loading || creating}
-            onClick={() => setLoadAttempt((attempt) => attempt + 1)}
-          >
-            Tải lại danh sách phiên
-          </button>
+          <div className="simulation-picker-actions">
+            <button
+              className="button primary"
+              type="button"
+              disabled={loading || creating}
+              onClick={() => void create()}
+            >
+              <Icon name="plus" size={17} />
+              {creating
+                ? "Đang gửi…"
+                : retryId
+                  ? "Thử lại tạo phiên"
+                  : "Tạo và bắt đầu phiên"}
+            </button>
+            <button
+              className="button secondary simulation-icon-button"
+              type="button"
+              disabled={loading || creating}
+              aria-label="Tải lại danh sách phiên"
+              title="Tải lại danh sách phiên"
+              onClick={() => setLoadAttempt((attempt) => attempt + 1)}
+            >
+              <Icon name="reset" size={18} />
+            </button>
+          </div>
         </div>
         {error && (
           <p className="notice warning" role="alert">
@@ -146,6 +173,15 @@ export function FarmSimulationControls({
             setLoadAttempt((attempt) => attempt + 1);
           }}
         />
+      )}
+      {!simulationId && !loading && !error && (
+        <section className="panel simulation-empty">
+          <span className="sensor-icon green">
+            <Icon name="sliders" size={23} />
+          </span>
+          <h2>Nông trại chưa có phiên mô phỏng</h2>
+          <p>Tạo phiên đầu tiên để theo dõi số đo và điều khiển nông trại.</p>
+        </section>
       )}
     </div>
   );

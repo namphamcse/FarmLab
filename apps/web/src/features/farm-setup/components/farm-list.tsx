@@ -12,6 +12,7 @@ export function FarmList({
   farms,
   selectedId,
   onSelect,
+  onControl,
   onEdit,
   onCreate,
   demo = true,
@@ -19,6 +20,7 @@ export function FarmList({
   farms: Farm[];
   selectedId: string;
   onSelect: (farm: Farm) => void;
+  onControl: (farm: Farm) => void;
   onEdit: (farm: Farm) => void;
   onCreate: () => void;
   demo?: boolean;
@@ -42,8 +44,17 @@ export function FarmList({
           <div className="farm-card-body">
             <div className="panel-heading">
               <div>
-                <h3>{farm.name}</h3>
-                <p className="muted">{farm.location}</p>
+                <h3>
+                  <button
+                    type="button"
+                    className="farm-name-button"
+                    onClick={() => onControl(farm)}
+                  >
+                    <span>{farm.name}</span>
+                    <Icon name="chevron" size={15} />
+                  </button>
+                </h3>
+                {farm.location && <p className="muted">{farm.location}</p>}
               </div>
               <button
                 className="icon-button"

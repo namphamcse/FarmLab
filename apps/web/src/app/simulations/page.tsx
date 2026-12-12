@@ -81,24 +81,13 @@ export default function SimulationsConsolePage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#f6f8f7] px-4 py-8 sm:px-8">
-      <div className="mx-auto max-w-6xl space-y-6">
-        <header className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <div className="eyebrow">
-              VIRTUAL FARM LAB <span>/</span> F3 LIVE CONSOLE
-            </div>
-            <h1 className="text-2xl font-bold mt-1">
-              Điều khiển Phiên, Giám sát Workers &amp; Realtime
-            </h1>
-            <p className="muted">
-              Bảng điều khiển trực tiếp kết nối REST API &amp; WebSocket{" "}
-              <code>/ws/simulations/&#123;id&#125;</code>.
-            </p>
-          </div>
+    <main className="min-h-screen px-4 py-8 sm:px-8">
+      <div className="simulation-stack mx-auto max-w-6xl">
+        <header className="simulation-section-heading">
+          <h1 className="text-2xl font-bold">Điều khiển mô phỏng</h1>
           <Link href="/" className="button secondary small-button">
             <Icon name="grid" size={16} />
-            Về Workspace chính
+            Về trang chính
           </Link>
         </header>
 
@@ -109,15 +98,15 @@ export default function SimulationsConsolePage() {
           </div>
         )}
 
-        <section className="panel space-y-4">
-          <h2>1. Khởi tạo hoặc Chọn Phiên mô phỏng</h2>
+        <section className="panel simulation-picker space-y-4">
+          <h2>Mở phiên theo mã</h2>
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <div className="space-y-2">
               <label
                 htmlFor="f3-farm-id"
                 className="block text-xs font-semibold uppercase tracking-wide text-[#728078]"
               >
-                Farm ID (UUID trong bảng farms)
+                Mã nông trại
               </label>
               <div className="flex flex-wrap gap-2">
                 <input
@@ -126,7 +115,7 @@ export default function SimulationsConsolePage() {
                   value={farmIdInput}
                   onChange={(e) => setFarmIdInput(e.target.value)}
                   placeholder="vd: acb83f9f-f078-4c42-b514-445ea19802b6"
-                  className="mono flex-1 min-w-[240px] rounded-lg border border-[#d6e0d9] bg-white px-3 py-2 text-sm"
+                  className="mono min-w-0 basis-full"
                 />
                 <button
                   type="button"
@@ -135,7 +124,7 @@ export default function SimulationsConsolePage() {
                   onClick={() => void handleCreateAndStart()}
                 >
                   <Icon name="play" size={15} />
-                  Tạo &amp; Start
+                  Tạo và bắt đầu phiên
                 </button>
                 <button
                   type="button"
@@ -154,7 +143,7 @@ export default function SimulationsConsolePage() {
                 htmlFor="f3-sim-id"
                 className="block text-xs font-semibold uppercase tracking-wide text-[#728078]"
               >
-                Simulation ID (UUID phiên hiện có)
+                Mã phiên mô phỏng
               </label>
               <div className="flex flex-wrap gap-2">
                 <input
@@ -163,7 +152,7 @@ export default function SimulationsConsolePage() {
                   value={simulationIdInput}
                   onChange={(e) => setSimulationIdInput(e.target.value)}
                   placeholder="vd: bb04a714-d2f3-4989-b414-a6eafb7bb240"
-                  className="mono flex-1 min-w-[240px] rounded-lg border border-[#d6e0d9] bg-white px-3 py-2 text-sm"
+                  className="mono min-w-0 basis-full"
                 />
                 <button
                   type="button"
@@ -181,7 +170,7 @@ export default function SimulationsConsolePage() {
           {farmRuns.length > 0 && (
             <div className="pt-2">
               <div className="muted text-xs mb-2">
-                Các phiên gần đây của Farm ({farmRuns.length}):
+                Phiên gần đây của nông trại
               </div>
               <div className="flex flex-wrap gap-2">
                 {farmRuns.map((item) => (
@@ -218,9 +207,7 @@ export default function SimulationsConsolePage() {
         />
 
         <section className="space-y-3">
-          <h2 className="text-lg font-semibold">
-            2. Giám sát Hệ thống Workers (<code>GET /api/workers</code>)
-          </h2>
+          <h2 className="text-lg font-semibold">Hệ thống Workers</h2>
           <WorkerView
             farms={[]}
             onSelectSimulation={(simId) => {
@@ -230,6 +217,6 @@ export default function SimulationsConsolePage() {
           />
         </section>
       </div>
-    </div>
+    </main>
   );
 }
