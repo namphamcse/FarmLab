@@ -607,11 +607,23 @@ class WorkerOfflineSweeper:
     async def run(self, stop_event: asyncio.Event) -> None:
         """Loop until ``stop_event`` is set, sweeping every ``sweep_interval_seconds``."""
 
+        startup_grace = float(self._offline_threshold_seconds)
         logger.info(
-            "WorkerOfflineSweeper started (interval=%.1fs, threshold=%ds)",
+            "WorkerOfflineSweeper started (interval=%.1fs, threshold=%ds, startup_grace=%.1fs)",
             self._sweep_interval_seconds,
             self._offline_threshold_seconds,
+            startup_grace,
         )
+        # Allow a newly started Consumer to drain queued heartbeats (e.g. after T9 outage)
+        # before evaluating stale workers so healthy simulations are not falsely stopped.
+        if startup_grace > 0 and not stop_event.is_set():
+            try:
+                await asyncio.wait_for(stop_event.wait(), timeout=startup_grace)
+                logger.info("WorkerOfflineSweeper stopped during startup grace period")
+                return
+            except TimeoutError:
+                pass
+
         while not stop_event.is_set():
             try:
                 await self.sweep_once()

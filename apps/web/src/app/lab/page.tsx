@@ -7,6 +7,8 @@ import { resolveApiBaseUrl } from "@/features/simulations/api";
 interface LabWorker {
   worker_id: string;
   online: boolean;
+  broker_connected?: boolean;
+  heartbeat_stale?: boolean;
   last_seen_at: string | null;
   active_run_count: number;
 }
@@ -321,7 +323,11 @@ export default function LabPage() {
                       color: w.online ? "#15803d" : "#b91c1c",
                     }}
                   >
-                    {w.online ? "ONLINE" : "OFFLINE"}
+                    {w.online
+                      ? w.heartbeat_stale
+                        ? "ONLINE (Broker)"
+                        : "ONLINE"
+                      : "OFFLINE"}
                   </span>
                 </div>
                 <div style={{ marginTop: 8, fontSize: 14 }}>
@@ -330,6 +336,11 @@ export default function LabPage() {
                 <div style={{ marginTop: 4, fontSize: 12, opacity: 0.7 }}>
                   Heartbeat cuối: {w.last_seen_at ? new Date(w.last_seen_at).toLocaleTimeString("vi-VN") : "—"}
                 </div>
+                {w.online && w.heartbeat_stale && (
+                  <div style={{ marginTop: 4, fontSize: 11, color: "#15803d" }}>
+                    Đang chạy — Consumer tắt, dữ liệu đệm ở RabbitMQ
+                  </div>
+                )}
               </div>
             ))
           )}

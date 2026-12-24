@@ -41,46 +41,54 @@ class BurstRequest(BaseModel):
     prefix: str = Field(default="Lab Burst", min_length=1, max_length=60)
 
 
-def _fetch_rabbitmq_queue_stats(queue_name: str = "farm.events.persist") -> dict[str, Any]:
+def _fetch_rabbitmq_snapshot(
+    queue_name: str = "farm.events.persist",
+) -> tuple[dict[str, Any], dict[str, bool]]:
+    """Fetch persist queue backlog stats and live worker command queue connections."""
     mgmt_url = os.getenv("RABBITMQ_MGMT_URL", "").strip().rstrip("/")
+    empty_broker: dict[str, Any] = {
+        "reachable": False,
+        "queue": queue_name,
+        "messages": 0,
+        "messages_ready": 0,
+        "messages_unacknowledged": 0,
+        "consumers": 0,
+    }
     if not mgmt_url:
-        return {
-            "reachable": False,
-            "queue": queue_name,
-            "messages": 0,
-            "messages_ready": 0,
-            "messages_unacknowledged": 0,
-            "consumers": 0,
-            "note": "RABBITMQ_MGMT_URL not configured",
-        }
+        return {**empty_broker, "note": "RABBITMQ_MGMT_URL not configured"}, {}
     user = os.getenv("RABBITMQ_MGMT_USER", "farmlab")
     password = os.getenv("RABBITMQ_MGMT_PASS", "farmlab_dev")
     vhost = os.getenv("RABBITMQ_VHOST", "/")
     vhost_enc = urllib.parse.quote(vhost, safe="")
-    url = f"{mgmt_url}/api/queues/{vhost_enc}/{urllib.parse.quote(queue_name, safe='')}"
+    url = f"{mgmt_url}/api/queues/{vhost_enc}"
     token = base64.b64encode(f"{user}:{password}".encode("utf-8")).decode("ascii")
     req = urllib.request.Request(url, headers={"Authorization": f"Basic {token}"})
     try:
         with urllib.request.urlopen(req, timeout=2.5) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-        return {
-            "reachable": True,
-            "queue": queue_name,
-            "messages": int(data.get("messages", 0)),
-            "messages_ready": int(data.get("messages_ready", 0)),
-            "messages_unacknowledged": int(data.get("messages_unacknowledged", 0)),
-            "consumers": int(data.get("consumers", 0)),
-        }
+            queues = json.loads(resp.read().decode("utf-8"))
+        broker_stats = {**empty_broker, "reachable": True}
+        worker_connected: dict[str, bool] = {}
+        cmd_prefix = "farm.commands."
+        if isinstance(queues, list):
+            for q in queues:
+                if not isinstance(q, dict):
+                    continue
+                q_name = str(q.get("name", ""))
+                if q_name == queue_name:
+                    broker_stats = {
+                        "reachable": True,
+                        "queue": queue_name,
+                        "messages": int(q.get("messages", 0)),
+                        "messages_ready": int(q.get("messages_ready", 0)),
+                        "messages_unacknowledged": int(q.get("messages_unacknowledged", 0)),
+                        "consumers": int(q.get("consumers", 0)),
+                    }
+                elif q_name.startswith(cmd_prefix):
+                    worker_id = q_name[len(cmd_prefix):]
+                    worker_connected[worker_id] = int(q.get("consumers", 0)) > 0
+        return broker_stats, worker_connected
     except Exception as exc:
-        return {
-            "reachable": False,
-            "queue": queue_name,
-            "messages": 0,
-            "messages_ready": 0,
-            "messages_unacknowledged": 0,
-            "consumers": 0,
-            "note": str(exc),
-        }
+        return {**empty_broker, "note": str(exc)}, {}
 
 
 def _get_publisher(request: Request) -> CommandPublisher:
@@ -91,6 +99,9 @@ def _get_publisher(request: Request) -> CommandPublisher:
 
 
 def _query_overview_sync(offline_threshold_seconds: int) -> dict[str, Any]:
+    broker, broker_worker_connected = _fetch_rabbitmq_snapshot("farm.events.persist")
+    consumer_paused = bool(broker.get("reachable")) and int(broker.get("consumers", 0)) == 0
+
     factory = get_session_factory()
     cutoff = datetime.now(timezone.utc) - timedelta(seconds=offline_threshold_seconds)
 
@@ -108,11 +119,15 @@ def _query_overview_sync(offline_threshold_seconds: int) -> dict[str, Any]:
 
         workers = []
         for w in workers_rows:
-            online = w.last_seen_at is not None and w.last_seen_at >= cutoff
+            db_online = w.last_seen_at is not None and w.last_seen_at >= cutoff
+            broker_connected = broker_worker_connected.get(w.id, False)
+            online = db_online or (consumer_paused and broker_connected)
             workers.append(
                 {
                     "worker_id": w.id,
                     "online": online,
+                    "broker_connected": broker_connected,
+                    "heartbeat_stale": not db_online,
                     "last_seen_at": w.last_seen_at.isoformat() if w.last_seen_at else None,
                     "active_run_count": active_by_worker.get(w.id, 0),
                 }
@@ -171,7 +186,6 @@ def _query_overview_sync(offline_threshold_seconds: int) -> dict[str, Any]:
                 }
             )
 
-    broker = _fetch_rabbitmq_queue_stats("farm.events.persist")
     return {
         "workers": workers,
         "counts": {
