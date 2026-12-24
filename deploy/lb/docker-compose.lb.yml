@@ -1,0 +1,13 @@
+name: virtual-farm-lab-lb
+
+# Optional single-entry failover proxy in front of VM1 & VM2 (Option C).
+# Note: running this LB on a separate endpoint avoids placing it on a single failing VM.
+
+services:
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
