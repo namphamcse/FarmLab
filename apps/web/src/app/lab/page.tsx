@@ -125,6 +125,37 @@ export default function LabPage() {
     }
   }
 
+  async function triggerCleanupBurst() {
+    if (
+      !window.confirm(
+        'Dừng và xóa toàn bộ nông trại kiểm thử bắt đầu bằng "Lab Burst"? (Các nông trại bạn tự tạo sẽ được giữ nguyên)',
+      )
+    ) {
+      return;
+    }
+    setBusy(true);
+    setMessage(null);
+    try {
+      const resp = await fetch(`${resolveApiBaseUrl()}/api/lab/cleanup-burst`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prefix: "Lab Burst" }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        throw new Error(data.detail || `HTTP ${resp.status}`);
+      }
+      setMessage(
+        `Đã dọn sạch ${data.deleted_farms} nông trại "${data.prefix}" (đã gửi lệnh dừng ${data.stopped_runs} phiên đang chạy).`,
+      );
+      await fetchOverview();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Lỗi dọn farm Lab Burst");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const onlineWorkers = overview?.workers.filter((w) => w.online).length ?? 0;
 
   return (
@@ -236,6 +267,14 @@ export default function LabPage() {
             onClick={() => void triggerStopAll()}
           >
             Dừng toàn bộ phiên đang chạy
+          </button>
+          <button
+            className="button"
+            disabled={busy}
+            onClick={() => void triggerCleanupBurst()}
+            style={{ color: "#b91c1c", borderColor: "#fca5a5" }}
+          >
+            Dọn sạch farm Lab Burst
           </button>
         </div>
       </section>

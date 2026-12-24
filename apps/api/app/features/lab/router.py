@@ -19,6 +19,7 @@ from sqlalchemy import func, select
 
 from app.core.config import get_settings
 from app.core.database import get_session_factory, session_scope
+from app.features.farms.repository import delete_farms_cascade
 from app.features.runs.scheduler import query_online_worker_loads
 from farmlab_shared.db.models.command import SimulationCommand
 from farmlab_shared.db.models.farm import Farm, farm_to_config
@@ -367,3 +368,75 @@ async def stop_all_runs(request: Request) -> dict[str, Any]:
             logger.warning("Stop-all publish failed for %s: %s", envelope["simulation_id"], exc)
             failed += 1
     return {"targeted": len(dispatches), "published": published, "failed": failed}
+
+
+class CleanupBurstRequest(BaseModel):
+    prefix: str = Field(default="Lab Burst", min_length=1, max_length=60)
+
+
+def _find_burst_farms_and_stop_dispatches_tx(
+    prefix: str,
+) -> tuple[list[uuid.UUID], list[tuple[str, dict[str, Any]]]]:
+    factory = get_session_factory()
+    dispatches: list[tuple[str, dict[str, Any]]] = []
+    like_pattern = f"{prefix}%"
+    with session_scope(factory) as session:
+        farm_ids = list(
+            session.execute(
+                select(Farm.id).where(Farm.name.like(like_pattern))
+            ).scalars().all()
+        )
+        if not farm_ids:
+            return [], []
+
+        open_runs = session.execute(
+            select(SimulationRun).where(
+                SimulationRun.farm_id.in_(farm_ids),
+                SimulationRun.status.in_(("RUNNING", "PAUSED")),
+                SimulationRun.worker_id.is_not(None),
+            )
+        ).scalars().all()
+        for run in open_runs:
+            cmd_id = uuid.uuid4()
+            envelope = {
+                "command_id": str(cmd_id),
+                "simulation_id": str(run.id),
+                "type": "SIMULATION_STOP",
+                "payload": {},
+                "created_at": utc_now_iso(),
+            }
+            dispatches.append((str(run.worker_id), envelope))
+    return farm_ids, dispatches
+
+
+def _delete_farms_tx(farm_ids: list[uuid.UUID]) -> int:
+    factory = get_session_factory()
+    with session_scope(factory) as session:
+        return delete_farms_cascade(session, farm_ids)
+
+
+@router.post("/cleanup-burst")
+async def cleanup_burst_farms(
+    request: Request,
+    body: CleanupBurstRequest | None = None,
+) -> dict[str, Any]:
+    prefix = (body.prefix if body is not None else "Lab Burst").strip()
+    publisher = _get_publisher(request)
+    farm_ids, stop_dispatches = await asyncio.to_thread(
+        _find_burst_farms_and_stop_dispatches_tx, prefix
+    )
+    stopped = 0
+    for worker_id, envelope in stop_dispatches:
+        try:
+            await publisher.publish_command(worker_id=worker_id, command=envelope)
+            stopped += 1
+        except PublishError as exc:
+            logger.warning(
+                "Cleanup STOP publish failed for %s: %s", envelope["simulation_id"], exc
+            )
+    deleted = await asyncio.to_thread(_delete_farms_tx, farm_ids) if farm_ids else 0
+    return {
+        "prefix": prefix,
+        "deleted_farms": deleted,
+        "stopped_runs": stopped,
+    }

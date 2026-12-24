@@ -7,7 +7,7 @@ import { Icon, type IconName } from "./icon";
 import { Modal } from "./modal";
 import { FarmForm } from "@/features/farm-setup/components/farm-form";
 import { FarmList } from "@/features/farm-setup/components/farm-list";
-import { loadFarms, persistFarm } from "@/features/farm-setup/api";
+import { loadFarms, persistFarm, removeFarm } from "@/features/farm-setup/api";
 import { ControlPanel } from "@/features/farm-control/components/control-panel";
 import { SensorChart } from "@/features/simulations/components/sensor-chart";
 import { HistoryView } from "@/features/history/components/history-view";
@@ -78,6 +78,8 @@ export function FarmWorkspace({ demo = true }: { demo?: boolean }) {
   const [query, setQuery] = useState("");
   const [farmFilter, setFarmFilter] = useState("all");
   const [resetConfirm, setResetConfirm] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<Farm | null>(null);
+  const [deletingFarm, setDeletingFarm] = useState(false);
   const farm = farms.find((item) => item.id === selectedId) ?? farms[0];
   const activeCount = farms.filter((item) => item.status === "running").length;
   const pausedCount = farms.filter((item) => item.status === "paused").length;
@@ -265,6 +267,29 @@ export function FarmWorkspace({ demo = true }: { demo?: boolean }) {
     setQuery("");
     setFarmFilter("all");
     setToast(demo ? "Đã lưu nông trại trong phiên demo." : "Đã lưu nông trại.");
+  }
+  async function confirmDeleteFarm() {
+    if (!deleteTarget) return;
+    setDeletingFarm(true);
+    try {
+      if (!demo) {
+        await removeFarm(deleteTarget.id);
+      }
+      const deletedId = deleteTarget.id;
+      const deletedName = deleteTarget.name;
+      setFarms((items) => items.filter((item) => item.id !== deletedId));
+      if (selectedId === deletedId) {
+        setSelectedId("");
+      }
+      setDeleteTarget(null);
+      setToast(`Đã xóa nông trại "${deletedName}".`);
+    } catch (error) {
+      setToast(
+        error instanceof Error ? error.message : "Không thể xóa nông trại.",
+      );
+    } finally {
+      setDeletingFarm(false);
+    }
   }
 
   return (
@@ -562,6 +587,19 @@ export function FarmWorkspace({ demo = true }: { demo?: boolean }) {
                             onClick={() => setForm(item)}
                           >
                             Sửa
+                          </button>
+                          <button
+                            className="button secondary small-button"
+                            disabled={locked}
+                            title={
+                              locked
+                                ? "Dừng phiên đang chạy trước khi xóa"
+                                : "Xóa nông trại"
+                            }
+                            style={{ color: locked ? undefined : "#b91c1c" }}
+                            onClick={() => setDeleteTarget(item)}
+                          >
+                            Xóa
                           </button>
                         </div>
                       </article>
@@ -978,6 +1016,7 @@ export function FarmWorkspace({ demo = true }: { demo?: boolean }) {
                   requestAnimationFrame(() => pageTitle.current?.focus());
                 }}
                 onEdit={setForm}
+                onDelete={setDeleteTarget}
                 onCreate={() => setForm("new")}
               />
             </>
@@ -1010,6 +1049,36 @@ export function FarmWorkspace({ demo = true }: { demo?: boolean }) {
           onClose={() => setForm(null)}
           onSave={saveFarm}
         />
+      )}
+      {deleteTarget && (
+        <Modal
+          title="Xóa nông trại?"
+          onClose={() => {
+            if (!deletingFarm) setDeleteTarget(null);
+          }}
+        >
+          <p className="modal-intro muted">
+            Nông trại <strong>{deleteTarget.name}</strong> cùng toàn bộ lịch sử
+            phiên mô phỏng và dữ liệu cảm biến liên quan sẽ bị xóa vĩnh viễn.
+          </p>
+          <div className="modal-actions">
+            <button
+              className="button secondary"
+              disabled={deletingFarm}
+              onClick={() => setDeleteTarget(null)}
+            >
+              Hủy
+            </button>
+            <button
+              className="button primary"
+              disabled={deletingFarm}
+              style={{ background: "#b91c1c", borderColor: "#b91c1c" }}
+              onClick={() => void confirmDeleteFarm()}
+            >
+              {deletingFarm ? "Đang xóa…" : "Xóa nông trại"}
+            </button>
+          </div>
+        </Modal>
       )}
       {resetConfirm && farm && (
         <Modal

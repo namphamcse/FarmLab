@@ -3,7 +3,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -42,3 +42,9 @@ def get(farm_id: UUID, db: DB) -> FarmRead:
 @router.patch("/{farm_id}")
 def update(farm_id: UUID, patch: FarmPatch, db: DB) -> FarmRead:
     return service.update_farm(db, farm_id, patch)
+
+
+@router.delete("/{farm_id}", status_code=204)
+def delete(farm_id: UUID, db: DB) -> Response:
+    service.delete_farm(db, farm_id)
+    return Response(status_code=204)
