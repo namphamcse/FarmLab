@@ -251,6 +251,8 @@ export function SimulationLivePanel({
 }: SimulationLivePanelProps) {
   const readingsId = useId();
   const [failoverSearching, setFailoverSearching] = useState(false);
+  const [prefetchedSimulation, setPrefetchedSimulation] =
+    useState<SimulationDetail | null>(null);
   const [failoverNotice, setFailoverNotice] = useState<{
     sourceSimId: string;
     targetSimId: string;
@@ -279,7 +281,7 @@ export function SimulationLivePanel({
     resume,
     stop,
     reset,
-  } = useSimulation(simulationId, onSimulationSwitched);
+  } = useSimulation(simulationId, onSimulationSwitched, prefetchedSimulation);
 
   useEffect(() => {
     if (
@@ -330,6 +332,7 @@ export function SimulationLivePanel({
           const oldLabel = lostWorkerId ?? "Worker cũ";
           const newLabel = nextDetail.worker_id ?? "Worker dự phòng";
           setFailoverSearching(false);
+          setPrefetchedSimulation(nextDetail);
           setFailoverNotice({
             sourceSimId: lostSimId!,
             targetSimId: nextDetail.simulation_id,
@@ -550,7 +553,7 @@ export function SimulationLivePanel({
                   : "Phiên đã dừng theo yêu cầu."}
               </p>
             )}
-            <details className="simulation-details" key={simulationId}>
+            <details className="simulation-details" key={simulation.farm_id}>
               <summary>Chi tiết kỹ thuật</summary>
               <dl>
                 <div>
@@ -625,7 +628,7 @@ export function SimulationLivePanel({
                   )}
                 </div>
                 <ControlPanel
-                  key={simulationId}
+                  key={simulation.farm_id}
                   farm={{
                     status: uiStatus ?? "ready",
                     weather: simulation.farm_config.weather,
@@ -648,7 +651,7 @@ export function SimulationLivePanel({
                   {!telemetry && <span>Chưa nhận được số đo</span>}
                 </header>
                 <SimulationCharts
-                  key={simulationId}
+                  key={simulation.farm_id}
                   simulationId={simulationId}
                   latest={telemetry}
                   recent={recentTelemetry}

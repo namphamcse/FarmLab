@@ -171,7 +171,23 @@ export function FarmSimulationControls({
           simulationId={simulationId}
           onSimulationSwitched={(run) => {
             setSimulationId(run.simulation_id);
-            setLoadAttempt((attempt) => attempt + 1);
+            setRuns((prev) => {
+              const summary: FarmRunSummary = {
+                simulation_id: run.simulation_id,
+                status: run.status,
+                created_at: run.created_at,
+              };
+              const updated = prev.map((item) =>
+                item.simulation_id === run.simulation_id
+                  ? summary
+                  : item.status !== "STOPPED"
+                    ? { ...item, status: "STOPPED" as const }
+                    : item,
+              );
+              return updated.some((item) => item.simulation_id === run.simulation_id)
+                ? updated
+                : [summary, ...updated];
+            });
           }}
         />
       )}
