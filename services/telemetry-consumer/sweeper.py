@@ -388,7 +388,7 @@ class WorkerOfflineSweeper:
         self._sweep_interval_seconds = sweep_interval_seconds
         self._offline_threshold_seconds = offline_threshold_seconds
         self._auto_failover_enabled = auto_failover_enabled
-        self._latest_active_by_worker: dict[str, list[uuid.UUID]] = {}
+        self._latest_active_by_worker: dict[str, tuple[datetime | None, list[uuid.UUID]]] = {}
         self._cache_lock = Lock()
         self._task: asyncio.Task[None] | None = None
 
@@ -406,15 +406,30 @@ class WorkerOfflineSweeper:
         self,
         worker_id: str,
         active_simulation_ids: list[uuid.UUID],
+        *,
+        occurred_at: datetime | None = None,
     ) -> None:
         """Cache the latest ``active_simulation_ids`` reported by ``worker_id``."""
 
         with self._cache_lock:
-            self._latest_active_by_worker[worker_id] = list(active_simulation_ids)
+            existing = self._latest_active_by_worker.get(worker_id)
+            if (
+                existing is not None
+                and existing[0] is not None
+                and occurred_at is not None
+                and occurred_at < existing[0]
+            ):
+                return
+            self._latest_active_by_worker[worker_id] = (
+                occurred_at,
+                list(active_simulation_ids),
+            )
 
-    def _snapshot_cached_heartbeats(self) -> dict[str, list[uuid.UUID]]:
+    def _snapshot_cached_heartbeats(
+        self,
+    ) -> dict[str, tuple[datetime | None, list[uuid.UUID]]]:
         with self._cache_lock:
-            return {k: list(v) for k, v in self._latest_active_by_worker.items()}
+            return {k: (ts, list(ids)) for k, (ts, ids) in self._latest_active_by_worker.items()}
 
     def _run_sweep_tx(self) -> tuple[list[FinalizedRunNotice], list[FailoverDispatch]]:
         cached_heartbeats = self._snapshot_cached_heartbeats()
@@ -444,13 +459,25 @@ class WorkerOfflineSweeper:
                     finalized_all.extend(finalized)
                     notices.extend(_runs_to_notices(finalized))
 
-            for worker_id, active_ids in cached_heartbeats.items():
+            for worker_id, (cached_occurred_at, active_ids) in cached_heartbeats.items():
                 if not WorkerRepository.is_worker_online(
                     session,
                     worker_id,
                     offline_threshold_seconds=self._offline_threshold_seconds,
                 ):
                     continue
+                # In multi-consumer deployments (e.g. VM1 + VM2), heartbeats are
+                # load-balanced across consumers. Skip orphan checks when another
+                # consumer has already persisted a newer heartbeat in PostgreSQL so
+                # a stale local cache never falsely kills healthy running simulations.
+                if cached_occurred_at is not None:
+                    worker_node = session.get(WorkerNode, worker_id)
+                    if (
+                        worker_node is not None
+                        and worker_node.last_heartbeat_at is not None
+                        and cached_occurred_at < worker_node.last_heartbeat_at
+                    ):
+                        continue
                 orphan_ids = WorkerRepository.find_orphan_run_ids(
                     session,
                     worker_id=worker_id,
