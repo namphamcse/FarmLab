@@ -1,11 +1,12 @@
 "use client";
 
-import { useId, type CSSProperties } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { Icon, type IconName } from "@/components/icon";
 import { ControlPanel } from "@/features/farm-control/components/control-panel";
 import { statusLabels, type RunStatus } from "@/lib/demo-data";
 import { formatVietnamDateTime, VIETNAM_TIME_LABEL } from "@/lib/vietnam-time";
 import type { WsConnectionState } from "@/lib/websocket";
+import { getSimulation, listFarmSimulations } from "../api";
 import { useSimulation } from "../hooks/use-simulation";
 import type { ReadingHighlights } from "../hooks/use-soil-reading-feedback";
 import type { SensorValues, SimulationDetail } from "../types";
@@ -249,6 +250,19 @@ export function SimulationLivePanel({
   onSimulationSwitched,
 }: SimulationLivePanelProps) {
   const readingsId = useId();
+  const [failoverSearching, setFailoverSearching] = useState(false);
+  const [prefetchedSimulation, setPrefetchedSimulation] =
+    useState<SimulationDetail | null>(null);
+  const [failoverNotice, setFailoverNotice] = useState<{
+    sourceSimId: string;
+    targetSimId: string;
+    text: string;
+  } | null>(null);
+  const onSwitchedRef = useRef(onSimulationSwitched);
+  useEffect(() => {
+    onSwitchedRef.current = onSimulationSwitched;
+  });
+
   const {
     simulation,
     recentTelemetry,
@@ -267,7 +281,82 @@ export function SimulationLivePanel({
     resume,
     stop,
     reset,
-  } = useSimulation(simulationId, onSimulationSwitched);
+  } = useSimulation(simulationId, onSimulationSwitched, prefetchedSimulation);
+
+  useEffect(() => {
+    if (
+      failoverNotice &&
+      simulationId !== failoverNotice.targetSimId &&
+      simulationId !== failoverNotice.sourceSimId
+    ) {
+      setFailoverNotice(null);
+    }
+  }, [simulationId, failoverNotice]);
+
+  const lostFarmId =
+    simulation?.status === "STOPPED" && simulation.stop_reason === "worker_lost"
+      ? simulation.farm_id
+      : null;
+  const lostSimId = lostFarmId ? simulation?.simulation_id ?? null : null;
+  const lostWorkerId = lostFarmId ? simulation?.worker_id ?? null : null;
+
+  useEffect(() => {
+    if (!lostFarmId || !lostSimId || !onSwitchedRef.current) {
+      setFailoverSearching(false);
+      return;
+    }
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let attempts = 0;
+    const maxAttempts = 10;
+    setFailoverSearching(true);
+
+    async function findReplacement() {
+      if (controller.signal.aborted) return;
+      attempts += 1;
+      try {
+        const { items } = await listFarmSimulations(lostFarmId!, {
+          limit: 10,
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+        const replacement = items.find(
+          (run) => run.status !== "STOPPED" && run.simulation_id !== lostSimId,
+        );
+        if (replacement) {
+          const nextDetail = await getSimulation(
+            replacement.simulation_id,
+            controller.signal,
+          );
+          if (controller.signal.aborted) return;
+          const oldLabel = lostWorkerId ?? "Worker cũ";
+          const newLabel = nextDetail.worker_id ?? "Worker dự phòng";
+          setFailoverSearching(false);
+          setPrefetchedSimulation(nextDetail);
+          setFailoverNotice({
+            sourceSimId: lostSimId!,
+            targetSimId: nextDetail.simulation_id,
+            text: `Auto-Failover: ${oldLabel} mất kết nối — đã tự động chuyển sang phiên mới (${nextDetail.simulation_id.slice(0, 8)}…) trên ${newLabel}.`,
+          });
+          onSwitchedRef.current?.(nextDetail);
+          return;
+        }
+      } catch {
+        if (controller.signal.aborted) return;
+      }
+      if (attempts < maxAttempts && !controller.signal.aborted) {
+        timer = setTimeout(() => void findReplacement(), 1500);
+      } else if (!controller.signal.aborted) {
+        setFailoverSearching(false);
+      }
+    }
+
+    void findReplacement();
+    return () => {
+      controller.abort();
+      if (timer) clearTimeout(timer);
+    };
+  }, [lostFarmId, lostSimId, lostWorkerId]);
 
   if (!simulationId) {
     return (
@@ -304,6 +393,19 @@ export function SimulationLivePanel({
 
   return (
     <div className="simulation-stack">
+      {failoverNotice && (
+        <div className="notice simulation-feedback" role="status">
+          <Icon name="server" size={18} />
+          <span>{failoverNotice.text}</span>
+          <button
+            type="button"
+            className="button secondary small-button"
+            onClick={() => setFailoverNotice(null)}
+          >
+            Đóng
+          </button>
+        </div>
+      )}
       {error && (
         <div className="notice warning simulation-feedback" role="alert">
           <Icon name="info" size={18} />
@@ -445,11 +547,13 @@ export function SimulationLivePanel({
               <p className="simulation-pending">
                 <Icon name="info" size={17} />
                 {simulation.stop_reason === "worker_lost"
-                  ? "Phiên đã dừng do mất kết nối Worker."
+                  ? failoverSearching
+                    ? "Worker cũ mất kết nối — đang tự động chuyển sang phiên dự phòng…"
+                    : "Phiên đã dừng do mất kết nối Worker."
                   : "Phiên đã dừng theo yêu cầu."}
               </p>
             )}
-            <details className="simulation-details" key={simulationId}>
+            <details className="simulation-details" key={simulation.farm_id}>
               <summary>Chi tiết kỹ thuật</summary>
               <dl>
                 <div>
@@ -524,7 +628,7 @@ export function SimulationLivePanel({
                   )}
                 </div>
                 <ControlPanel
-                  key={simulationId}
+                  key={simulation.farm_id}
                   farm={{
                     status: uiStatus ?? "ready",
                     weather: simulation.farm_config.weather,
@@ -547,7 +651,7 @@ export function SimulationLivePanel({
                   {!telemetry && <span>Chưa nhận được số đo</span>}
                 </header>
                 <SimulationCharts
-                  key={simulationId}
+                  key={simulation.farm_id}
                   simulationId={simulationId}
                   latest={telemetry}
                   recent={recentTelemetry}

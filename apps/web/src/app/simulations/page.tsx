@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Icon } from "@/components/icon";
 import {
   createFarmSimulation,
@@ -20,6 +20,15 @@ export default function SimulationsConsolePage() {
   const [farmRuns, setFarmRuns] = useState<FarmRunSummary[]>([]);
   const [busy, setBusy] = useState(false);
   const [bannerError, setBannerError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const idParam = params.get("id")?.trim().toLowerCase();
+    if (idParam) {
+      setSimulationIdInput(idParam);
+      setActiveSimulationId(idParam);
+    }
+  }, []);
 
   async function handleCreateAndStart() {
     const trimmedFarmId = farmIdInput.trim();

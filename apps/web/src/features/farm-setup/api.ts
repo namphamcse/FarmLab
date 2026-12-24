@@ -96,3 +96,9 @@ export async function persistFarm(farm: Farm, existing?: Farm): Promise<Farm> {
   );
   return toFarm(row);
 }
+
+export async function removeFarm(farmId: string): Promise<void> {
+  await apiRequest<void>(`/api/farms/${encodeURIComponent(farmId)}`, {
+    method: "DELETE",
+  });
+}

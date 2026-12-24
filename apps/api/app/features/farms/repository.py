@@ -2,10 +2,11 @@
 
 from uuid import UUID
 
-from sqlalchemy import and_, func, select, text
+from sqlalchemy import and_, delete, func, select, text, update
 from sqlalchemy.orm import Session
 
-from farmlab_shared.db.models.runs import SimulationRun
+from farmlab_shared.db.models.command import SimulationCommand
+from farmlab_shared.db.models.runs import SensorReading, SimulationRun, WorkerEvent
 
 from .models import Farm
 
@@ -43,3 +44,23 @@ def has_active_run(session: Session, farm_id: UUID) -> bool:
         ),
         {"farm_id": farm_id},
     ))
+
+
+def delete_farms_cascade(session: Session, farm_ids: list[UUID]) -> int:
+    """Delete farms and all dependent runs, commands, events, and sensor readings."""
+    if not farm_ids:
+        return 0
+    run_ids_sq = select(SimulationRun.id).where(SimulationRun.farm_id.in_(farm_ids))
+    event_ids_sq = select(WorkerEvent.event_id).where(WorkerEvent.simulation_id.in_(run_ids_sq))
+
+    session.execute(
+        update(SimulationRun)
+        .where(SimulationRun.farm_id.in_(farm_ids))
+        .values(pending_command_id=None)
+    )
+    session.execute(delete(SensorReading).where(SensorReading.event_id.in_(event_ids_sq)))
+    session.execute(delete(WorkerEvent).where(WorkerEvent.simulation_id.in_(run_ids_sq)))
+    session.execute(delete(SimulationCommand).where(SimulationCommand.simulation_id.in_(run_ids_sq)))
+    session.execute(delete(SimulationRun).where(SimulationRun.farm_id.in_(farm_ids)))
+    result = session.execute(delete(Farm).where(Farm.id.in_(farm_ids)))
+    return int(result.rowcount or 0)

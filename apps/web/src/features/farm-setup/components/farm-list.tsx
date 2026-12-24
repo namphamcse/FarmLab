@@ -15,6 +15,7 @@ export function FarmList({
   onSelect,
   onControl,
   onEdit,
+  onDelete,
   onCreate,
   demo = true,
 }: {
@@ -23,6 +24,7 @@ export function FarmList({
   onSelect: (farm: Farm) => void;
   onControl: (farm: Farm) => void;
   onEdit: (farm: Farm) => void;
+  onDelete?: (farm: Farm) => void;
   onCreate: () => void;
   demo?: boolean;
 }) {
@@ -56,19 +58,37 @@ export function FarmList({
                 </h3>
                 {farm.location && <p className="muted">{farm.location}</p>}
               </div>
-              <button
-                className="icon-button"
-                disabled={isFarmEditLocked(farm)}
-                title={
-                  isFarmEditLocked(farm)
-                    ? "Chờ lệnh hoàn tất và dừng phiên đang chạy trước khi sửa"
-                    : "Chỉnh sửa nông trại"
-                }
-                aria-label={`Chỉnh sửa ${farm.name}`}
-                onClick={() => onEdit(farm)}
-              >
-                <Icon name="edit" size={18} />
-              </button>
+              <div style={{ display: "flex", gap: 4 }}>
+                <button
+                  className="icon-button"
+                  disabled={isFarmEditLocked(farm)}
+                  title={
+                    isFarmEditLocked(farm)
+                      ? "Chờ lệnh hoàn tất và dừng phiên đang chạy trước khi sửa"
+                      : "Chỉnh sửa nông trại"
+                  }
+                  aria-label={`Chỉnh sửa ${farm.name}`}
+                  onClick={() => onEdit(farm)}
+                >
+                  <Icon name="edit" size={18} />
+                </button>
+                {onDelete && (
+                  <button
+                    className="icon-button"
+                    disabled={isFarmEditLocked(farm)}
+                    title={
+                      isFarmEditLocked(farm)
+                        ? "Dừng phiên đang chạy trước khi xóa"
+                        : "Xóa nông trại"
+                    }
+                    aria-label={`Xóa ${farm.name}`}
+                    onClick={() => onDelete(farm)}
+                    style={{ color: isFarmEditLocked(farm) ? undefined : "#b91c1c" }}
+                  >
+                    <Icon name="trash" size={18} />
+                  </button>
+                )}
+              </div>
             </div>
             <div className="farm-facts">
               <span>

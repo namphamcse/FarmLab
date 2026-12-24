@@ -73,6 +73,7 @@ class SimulationSession:
         tick_interval_seconds: float = 2.0,
         auto_tick: bool = True,
         on_stopped: Callable[[str], None] | None = None,
+        initial_checkpoint: dict[str, Any] | None = None,
     ) -> None:
         self.simulation_id = simulation_id
         self.farm_id = farm_id
@@ -86,10 +87,19 @@ class SimulationSession:
 
         seed = int(self.farm_config["simulation"]["random_seed"])
         self._rng = Random(seed)
-        self._state: SimulationState = self._engine.initial_state(
-            self.farm_config,
-            simulated_time=initial_simulated_time,
-        )
+        restore_fn = getattr(self._engine, "state_from_checkpoint", None)
+        if initial_checkpoint and callable(restore_fn):
+            self._state = restore_fn(self.farm_config, checkpoint=initial_checkpoint)
+            logger.info(
+                "Restored simulation %s from checkpoint (simulated_time=%s)",
+                self.simulation_id,
+                initial_checkpoint.get("simulated_time"),
+            )
+        else:
+            self._state = self._engine.initial_state(
+                self.farm_config,
+                simulated_time=initial_simulated_time,
+            )
         self._status: SessionStatus = "READY"
         self._sequence: int = 0
         self._processed_command_ids: set[str] = set()

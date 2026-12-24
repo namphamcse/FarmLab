@@ -1,0 +1,153 @@
+name: virtual-farm-lab-${NODE_ID:-vm1}
+
+# Option C: Active-Active / Shared-Nothing Independent Full-Stack Node
+# Deploy this SAME file on both VM1 and VM2 (with .env.vm1 / .env.vm2).
+# Fault-isolation guarantee:
+#   - Each VM runs its OWN PostgreSQL 16, RabbitMQ 4, API, Web, Telemetry Consumer,
+#     and 2 Simulation Workers (zero runtime dependency on the other VM).
+#   - If VM1 dies, VM2 keeps serving 100% of its farms, simulations, WS & history.
+#   - If VM2 dies, VM1 keeps serving 100% of its farms, simulations, WS & history.
+# Security invariant:
+#   - PostgreSQL (5432), RabbitMQ AMQP (5672), and Management UI (15672) stay
+#     bound ONLY to 127.0.0.1 (never exposed publicly or between VMs).
+
+x-python-environment: &python-environment
+  DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-farmlab}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in env file}@postgres:5432/${POSTGRES_DB:-farmlab}
+  AMQP_URL: amqp://${RABBITMQ_DEFAULT_USER:-farmlab}:${RABBITMQ_DEFAULT_PASS:?Set RABBITMQ_DEFAULT_PASS in env file}@rabbitmq:5672/${RABBITMQ_VHOST_ENCODED:-%2F}
+
+x-worker-common: &worker-common
+  build:
+    context: ../..
+    dockerfile: services/simulation-worker/Dockerfile
+  restart: unless-stopped
+  depends_on:
+    rabbitmq:
+      condition: service_healthy
+  healthcheck:
+    test:
+      [
+        "CMD",
+        "python",
+        "-c",
+        "import os, socket, urllib.parse; u = urllib.parse.urlparse(os.environ['AMQP_URL']); s = socket.create_connection((u.hostname, u.port or 5672), timeout=3); s.close()",
+      ]
+    interval: 15s
+    timeout: 5s
+    retries: 5
+    start_period: 10s
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-farmlab}
+      POSTGRES_USER: ${POSTGRES_USER:-farmlab}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in env file}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:-farmlab}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:?Set RABBITMQ_DEFAULT_PASS in env file}
+      RABBITMQ_DEFAULT_VHOST: ${RABBITMQ_DEFAULT_VHOST:-/}
+    ports:
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  api:
+    build:
+      context: ../..
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    environment:
+      <<: *python-environment
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+      WORKER_OFFLINE_THRESHOLD_SECONDS: ${WORKER_OFFLINE_THRESHOLD_SECONDS:-15}
+    ports:
+      - "${API_BIND_IP:-0.0.0.0}:8000:8000"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  web:
+    build:
+      context: ../..
+      dockerfile: apps/web/Dockerfile
+    restart: unless-stopped
+    environment:
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+      NEXT_PUBLIC_WS_URL: ${NEXT_PUBLIC_WS_URL:-ws://localhost:8000}
+      NEXT_PUBLIC_DEMO_MODE: ${NEXT_PUBLIC_DEMO_MODE:-false}
+      ALLOWED_DEV_ORIGINS: ${ALLOWED_DEV_ORIGINS:-}
+    ports:
+      - "${WEB_BIND_IP:-0.0.0.0}:3000:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+
+  telemetry-consumer:
+    build:
+      context: ../..
+      dockerfile: services/telemetry-consumer/Dockerfile
+    restart: unless-stopped
+    environment:
+      <<: *python-environment
+      PREFETCH_COUNT: ${CONSUMER_PREFETCH_COUNT:-20}
+      SWEEP_INTERVAL_SECONDS: ${SWEEP_INTERVAL_SECONDS:-5.0}
+      WORKER_OFFLINE_THRESHOLD_SECONDS: ${WORKER_OFFLINE_THRESHOLD_SECONDS:-15}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  worker-1:
+    <<: *worker-common
+    environment:
+      AMQP_URL: amqp://${RABBITMQ_DEFAULT_USER:-farmlab}:${RABBITMQ_DEFAULT_PASS:?Set RABBITMQ_DEFAULT_PASS in env file}@rabbitmq:5672/${RABBITMQ_VHOST_ENCODED:-%2F}
+      WORKER_ID: ${WORKER_1_ID:-worker_01}
+      TICK_INTERVAL_SECONDS: ${TICK_INTERVAL_SECONDS:-2.0}
+      HEARTBEAT_INTERVAL_SECONDS: ${HEARTBEAT_INTERVAL_SECONDS:-5.0}
+
+  worker-2:
+    <<: *worker-common
+    environment:
+      AMQP_URL: amqp://${RABBITMQ_DEFAULT_USER:-farmlab}:${RABBITMQ_DEFAULT_PASS:?Set RABBITMQ_DEFAULT_PASS in env file}@rabbitmq:5672/${RABBITMQ_VHOST_ENCODED:-%2F}
+      WORKER_ID: ${WORKER_2_ID:-worker_02}
+      TICK_INTERVAL_SECONDS: ${TICK_INTERVAL_SECONDS:-2.0}
+      HEARTBEAT_INTERVAL_SECONDS: ${HEARTBEAT_INTERVAL_SECONDS:-5.0}
+
+volumes:
+  postgres-data:
+  rabbitmq-data:

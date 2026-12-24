@@ -16,11 +16,14 @@ export async function apiRequest<T>(
   if (!response.ok) {
     const body = await response.json().catch(() => null);
     if (body?.error?.code === "FARM_ACTIVE") {
-      throw new Error("Dừng phiên mô phỏng trước khi sửa nông trại.");
+      throw new Error("Dừng phiên mô phỏng trước khi sửa hoặc xóa nông trại.");
     }
     throw new Error(
       body?.error?.message ?? `API trả về lỗi ${response.status}.`,
     );
+  }
+  if (response.status === 204) {
+    return undefined as T;
   }
   return response.json() as Promise<T>;
 }

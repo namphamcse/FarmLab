@@ -30,7 +30,7 @@ from aio_pika.abc import (
 from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session, sessionmaker
 
-from farmlab_shared.messaging import connect_with_retry, declare_all
+from farmlab_shared.messaging import CommandPublisher, connect_with_retry, declare_all
 from handlers import PoisonMessageError, TransientConsumerError, process_message_sync
 from realtime_publisher import RealtimePublisher, RealtimePublishError
 from settings import ConsumerSettings
@@ -98,6 +98,7 @@ class TelemetryConsumerRunner:
         self._persist_queue: AbstractQueue | None = None
         self._consumer_tag: str | None = None
         self._realtime_publisher: RealtimePublisher | None = None
+        self._command_publisher: CommandPublisher | None = None
         self._transient_delay = settings.retry_initial_delay_seconds
 
     async def start(self, stop_event: asyncio.Event) -> None:
@@ -123,6 +124,15 @@ class TelemetryConsumerRunner:
         self._realtime_publisher = RealtimePublisher(self._connection)
         await self._realtime_publisher.start()
         self._sweeper.set_realtime_publisher(self._realtime_publisher.publish)
+        if self._settings.auto_failover_enabled:
+            self._command_publisher = CommandPublisher(self._settings.amqp_url)
+            await self._command_publisher.start(max_attempts=3)
+            self._sweeper.set_command_publisher(
+                lambda worker_id, envelope: self._command_publisher.publish_command(
+                    worker_id=worker_id, command=envelope
+                )
+            )
+            logger.info("AUTO_FAILOVER_ENABLED=true; sweeper will migrate worker_lost runs.")
 
         self._consume_channel = await self._connection.channel()
         await self._consume_channel.set_qos(prefetch_count=self._settings.prefetch_count)
@@ -213,6 +223,10 @@ class TelemetryConsumerRunner:
         if self._realtime_publisher is not None:
             await self._realtime_publisher.close()
             self._realtime_publisher = None
+
+        if self._command_publisher is not None:
+            await self._command_publisher.close()
+            self._command_publisher = None
 
         if self._consume_channel is not None and not self._consume_channel.is_closed:
             try:

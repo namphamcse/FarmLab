@@ -73,6 +73,7 @@ export interface UseSimulationResult {
 export function useSimulation(
   simulationId: string | null,
   onResetCreated?: (newSimulation: SimulationDetail) => void,
+  prefetchedSimulation?: SimulationDetail | null,
 ): UseSimulationResult {
   const [simulation, setSimulation] = useState<SimulationDetail | null>(null);
   const [recentTelemetry, setRecentTelemetry] = useState<LatestTelemetry[]>([]);
@@ -83,6 +84,8 @@ export function useSimulation(
   const [retryableCommand, setRetryableCommand] =
     useState<RetryableCommandState | null>(null);
   const activeId = useRef(simulationId);
+  const prefetchedRef = useRef(prefetchedSimulation ?? null);
+  prefetchedRef.current = prefetchedSimulation ?? null;
   const selectionRevision = useRef(0);
   const lifecycleRevision = useRef(0);
   const snapshotRequest = useRef(0);
@@ -165,19 +168,45 @@ export function useSimulation(
   useEffect(() => {
     activeId.current = simulationId;
     selectionRevision.current += 1;
-    hasSnapshot.current = false;
-    setSimulation(null);
-    setRecentTelemetry([]);
+    const prefetched =
+      simulationId &&
+      prefetchedRef.current &&
+      prefetchedRef.current.simulation_id === simulationId
+        ? prefetchedRef.current
+        : null;
     setError(null);
     setActionBusy(false);
     setActionEventId(null);
     setRetryableCommand(null);
     if (!simulationId) {
+      hasSnapshot.current = false;
+      setSimulation(null);
+      setRecentTelemetry([]);
       setLoading(false);
       return;
     }
     const controller = new AbortController();
-    void fetchSnapshot(controller.signal);
+    if (prefetched) {
+      hasSnapshot.current = true;
+      setSimulation((prev) => ({
+        ...prefetched,
+        latest_telemetry:
+          prefetched.latest_telemetry ??
+          (prev && prev.farm_id === prefetched.farm_id
+            ? prev.latest_telemetry
+            : null),
+      }));
+      setRecentTelemetry(
+        prefetched.latest_telemetry ? [prefetched.latest_telemetry] : [],
+      );
+      setLoading(false);
+      void fetchSnapshot(controller.signal, true);
+    } else {
+      hasSnapshot.current = false;
+      setSimulation(null);
+      setRecentTelemetry([]);
+      void fetchSnapshot(controller.signal);
+    }
     return () => {
       activeId.current = null;
       controller.abort();
@@ -471,12 +500,28 @@ export function useSimulation(
     }
   }, [simulationId, onResetCreated]);
 
+  const resolvedSimulation =
+    simulation?.simulation_id === simulationId
+      ? simulation
+      : prefetchedSimulation?.simulation_id === simulationId
+        ? {
+            ...prefetchedSimulation,
+            latest_telemetry:
+              prefetchedSimulation.latest_telemetry ??
+              (simulation?.farm_id === prefetchedSimulation.farm_id
+                ? simulation.latest_telemetry
+                : null),
+          }
+        : null;
+
   return {
-    simulation: simulation?.simulation_id === simulationId ? simulation : null,
+    simulation: resolvedSimulation,
     recentTelemetry:
       simulation?.simulation_id === simulationId
         ? recentTelemetry
-        : EMPTY_TELEMETRY,
+        : resolvedSimulation?.latest_telemetry
+          ? [resolvedSimulation.latest_telemetry]
+          : EMPTY_TELEMETRY,
     loading,
     actionBusy,
     actionEventId,

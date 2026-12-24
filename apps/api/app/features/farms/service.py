@@ -71,3 +71,13 @@ def update_farm(session: Session, farm_id: UUID, patch: FarmPatch) -> FarmRead:
         session.flush()
         result = read_farm(row, RunRepository.get_open_run_for_farm(session, farm_id))
     return result
+
+
+def delete_farm(session: Session, farm_id: UUID) -> None:
+    with session.begin():
+        require_farm(session, farm_id, lock=True)
+        if repository.has_active_run(session, farm_id):
+            raise HTTPException(
+                409, ("FARM_ACTIVE", "Farm has an active or pending simulation")
+            )
+        repository.delete_farms_cascade(session, [farm_id])

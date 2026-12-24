@@ -56,6 +56,8 @@ class HeartbeatTracker(Protocol):
         self,
         worker_id: str,
         active_simulation_ids: list[uuid.UUID],
+        *,
+        occurred_at: datetime | None = None,
     ) -> None: ...
 
 
@@ -290,7 +292,7 @@ def process_message_sync(
     effective_rk = routing_key or ""
     event_id_str = str(payload["event_id"])
 
-    fresh_heartbeat_info: tuple[str, list[uuid.UUID]] | None = None
+    fresh_heartbeat_info: tuple[str, list[uuid.UUID], datetime] | None = None
 
     try:
         with session_scope(session_factory) as session:
@@ -299,7 +301,11 @@ def process_message_sync(
                     session, payload
                 )
                 if not deduplicated and is_fresh:
-                    fresh_heartbeat_info = (worker_id, active_ids)
+                    fresh_heartbeat_info = (
+                        worker_id,
+                        active_ids,
+                        _parse_iso_utc(str(payload["occurred_at"])),
+                    )
                 simulation_id_str: str | None = None
             elif kind == "telemetry":
                 deduplicated = _persist_telemetry_in_tx(session, payload)
@@ -316,8 +322,12 @@ def process_message_sync(
 
     # Update in-memory heartbeat cache only after the DB transaction has committed.
     if fresh_heartbeat_info is not None and heartbeat_tracker is not None:
-        hb_worker_id, hb_active_ids = fresh_heartbeat_info
-        heartbeat_tracker.record_worker_heartbeat(hb_worker_id, hb_active_ids)
+        hb_worker_id, hb_active_ids, hb_occurred_at = fresh_heartbeat_info
+        heartbeat_tracker.record_worker_heartbeat(
+            hb_worker_id,
+            hb_active_ids,
+            occurred_at=hb_occurred_at,
+        )
 
     realtime_envelope = build_realtime_envelope(
         event_id=event_id_str,

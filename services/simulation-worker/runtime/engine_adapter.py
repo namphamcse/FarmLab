@@ -9,11 +9,12 @@ from typing import Any, Protocol
 from config.parameters import (
     DEFAULT_SOIL_PARAMS,
     SoilModelParams,
+    dry_soil_mass_kg,
     initialize_simulation_state,
     to_telemetry_sensors,
 )
 from engine import actions, nutrients, soil, weather
-from engine.core import FarmConfig, SimulationState
+from engine.core import FarmConfig, NutrientStock, SimulationState, WeatherReading
 
 
 class EngineAdapter(Protocol):
@@ -79,3 +80,32 @@ class PhysicsEngineAdapter:
         self, state: SimulationState, *, config: FarmConfig,
     ) -> dict[str, float]:
         return to_telemetry_sensors(state, config, params=self._params)
+
+    def state_from_checkpoint(
+        self, config: FarmConfig, *, checkpoint: dict[str, Any],
+    ) -> SimulationState:
+        """Restore SimulationState from a persisted telemetry checkpoint dict."""
+        raw_time = str(checkpoint["simulated_time"])
+        sim_time = datetime.fromisoformat(raw_time.replace("Z", "+00:00"))
+        mass_kg = dry_soil_mass_kg(config, self._params)
+        moisture_pct = max(0.0, min(100.0, float(checkpoint["soil_moisture_percent"])))
+        soil_water_mm = self._params.soil_depth_mm * moisture_pct / 100.0
+        nutrient_stock = NutrientStock(
+            nitrogen_g=max(0.0, float(checkpoint["nitrogen_mg_kg"]) * mass_kg / 1000.0),
+            phosphorus_g=max(0.0, float(checkpoint["phosphorus_mg_kg"]) * mass_kg / 1000.0),
+            potassium_g=max(0.0, float(checkpoint["potassium_mg_kg"]) * mass_kg / 1000.0),
+        )
+        reading = WeatherReading(
+            temperature_c=float(checkpoint["temperature_c"]),
+            air_humidity_percent=float(checkpoint["air_humidity_percent"]),
+            light_lux=float(checkpoint["light_lux"]),
+            rainfall_mm_h=float(checkpoint["rainfall_mm_h"]),
+            wind_speed_m_s=float(checkpoint["wind_speed_m_s"]),
+        )
+        return SimulationState(
+            simulated_time=sim_time,
+            weather_preset=config["weather"],
+            soil_water_mm=soil_water_mm,
+            nutrients=nutrient_stock,
+            weather_reading=reading,
+        )
