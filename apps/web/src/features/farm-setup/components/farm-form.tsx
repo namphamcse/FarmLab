@@ -2,6 +2,7 @@
 
 import { useRef, useState, type FormEvent } from "react";
 import { Modal } from "@/components/modal";
+import { newCommandId } from "@/features/simulations/api";
 import {
   type Farm,
   type Soil,
@@ -51,7 +52,7 @@ export function FarmForm({
     setError("");
     try {
       await onSave({
-        id: farm?.id ?? (demo ? `farm-${crypto.randomUUID()}` : ""),
+        id: farm?.id ?? (demo ? `farm-${newCommandId()}` : ""),
         name,
         location: String(data.get("location")).trim() || "Nông trại mới",
         area,

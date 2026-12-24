@@ -12,6 +12,7 @@ import { SensorChart } from "@/features/simulations/components/sensor-chart";
 import { HistoryView } from "@/features/history/components/history-view";
 import { LiveHistory } from "@/features/history/components/live-history";
 import { WorkerView } from "@/features/simulations/components/worker-view";
+import { newCommandId } from "@/features/simulations/api";
 import { FarmSimulationControls } from "@/features/simulations/components/farm-simulation-controls";
 import {
   initialFarms,
@@ -187,7 +188,7 @@ export function FarmWorkspace({ demo = true }: { demo?: boolean }) {
     if (!farm) return;
     setActivities((items) => [
       {
-        id: crypto.randomUUID(),
+        id: newCommandId(),
         farmId: farm.id,
         title,
         detail,

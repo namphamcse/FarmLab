@@ -11,6 +11,7 @@ import { Icon, type IconName } from "@/components/icon";
 import { Toast, type ToastNotice } from "@/components/toast";
 import { type Farm, type Weather, weatherLabels } from "@/lib/demo-data";
 import type { ActionTransport } from "../api";
+import { newCommandId } from "@/features/simulations/api";
 import { useSimulationActions } from "../hooks/use-simulation-actions";
 import {
   COMMAND_STATUS_LABELS,
@@ -213,7 +214,7 @@ export function ControlPanel({
     }
     void submitBackendAction(
       {
-        command_id: crypto.randomUUID(),
+        command_id: newCommandId(),
         type: "IRRIGATE",
         payload: { water_liters: liters },
       },
@@ -253,7 +254,7 @@ export function ControlPanel({
         : ratio;
     void submitBackendAction(
       {
-        command_id: crypto.randomUUID(),
+        command_id: newCommandId(),
         type: "FERTILIZE",
         payload,
       },
@@ -269,7 +270,7 @@ export function ControlPanel({
     if (option.key === weather && !pendingWeather) return;
     void submitBackendAction(
       {
-        command_id: crypto.randomUUID(),
+        command_id: newCommandId(),
         type: "CHANGE_WEATHER",
         payload: { weather: option.key },
       },
