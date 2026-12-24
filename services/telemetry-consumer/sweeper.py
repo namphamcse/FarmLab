@@ -21,23 +21,39 @@ import logging
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from threading import Lock
 from typing import Any
 
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from farmlab_shared.db import session_scope
-from farmlab_shared.db.models.runs import SimulationRun
+from farmlab_shared.db.models.command import SimulationCommand
+from farmlab_shared.db.models.runs import SensorReading, SimulationRun, WorkerEvent, WorkerNode
 from farmlab_shared.db.repositories import (
     DEFAULT_OFFLINE_THRESHOLD_SECONDS,
     RunRepository,
     WorkerRepository,
 )
-from farmlab_shared.messaging import build_realtime_envelope, format_utc_iso
+from farmlab_shared.messaging import build_realtime_envelope, format_utc_iso, utc_now_iso
 
 logger = logging.getLogger(__name__)
 
 RealtimePublishFn = Callable[[dict[str, Any]], Awaitable[None]]
+CommandPublishFn = Callable[[str, dict[str, Any]], Awaitable[None]]
+
+
+@dataclass(frozen=True, slots=True)
+class FailoverDispatch:
+    """New run and SIMULATION_START command queued to replace a worker_lost run."""
+
+    old_simulation_id: uuid.UUID
+    new_simulation_id: uuid.UUID
+    farm_id: uuid.UUID
+    target_worker_id: str
+    command_id: uuid.UUID
+    command_envelope: dict[str, Any]
 
 
 @dataclass(frozen=True, slots=True)
@@ -171,21 +187,207 @@ def sweep_orphan_runs_for_worker_sync(
     return _runs_to_notices(finalized)
 
 
+def _build_latest_checkpoint(
+    session: Session,
+    simulation_id: uuid.UUID,
+) -> dict[str, Any] | None:
+    """Read the latest persisted telemetry row for ``simulation_id`` as a resume checkpoint."""
+    stmt = (
+        select(SensorReading)
+        .join(WorkerEvent, WorkerEvent.event_id == SensorReading.event_id)
+        .where(
+            WorkerEvent.simulation_id == simulation_id,
+            WorkerEvent.type == "TELEMETRY",
+        )
+        .order_by(WorkerEvent.sequence.desc())
+        .limit(1)
+    )
+    reading = session.execute(stmt).scalar_one_or_none()
+    if reading is None:
+        return None
+    return {
+        "simulated_time": format_utc_iso(reading.simulated_time),
+        "soil_moisture_percent": float(reading.soil_moisture_percent),
+        "nitrogen_mg_kg": float(reading.nitrogen_mg_kg),
+        "phosphorus_mg_kg": float(reading.phosphorus_mg_kg),
+        "potassium_mg_kg": float(reading.potassium_mg_kg),
+        "temperature_c": float(reading.temperature_c),
+        "air_humidity_percent": float(reading.air_humidity_percent),
+        "light_lux": float(reading.light_lux),
+        "rainfall_mm_h": float(reading.rainfall_mm_h),
+        "wind_speed_m_s": float(reading.wind_speed_m_s),
+    }
+
+
+def _pick_failover_worker(
+    session: Session,
+    *,
+    excluded_worker_id: str | None,
+    offline_threshold_seconds: int,
+) -> str | None:
+    """Select the least-loaded online worker excluding ``excluded_worker_id``."""
+    cutoff = func.now() - timedelta(seconds=offline_threshold_seconds)
+    is_pending_start = (
+        select(SimulationCommand.command_id)
+        .where(
+            SimulationCommand.command_id == SimulationRun.pending_command_id,
+            SimulationCommand.simulation_id == SimulationRun.id,
+            SimulationCommand.type == "SIMULATION_START",
+        )
+        .exists()
+    )
+    is_counted = or_(
+        SimulationRun.status.in_(("RUNNING", "PAUSED")),
+        (SimulationRun.status == "READY")
+        & SimulationRun.pending_command_id.is_not(None)
+        & is_pending_start,
+    )
+    load_expr = func.count(case((is_counted, SimulationRun.id)))
+    stmt = (
+        select(WorkerNode.id)
+        .outerjoin(
+            SimulationRun,
+            (SimulationRun.worker_id == WorkerNode.id) & (SimulationRun.status != "STOPPED"),
+        )
+        .where(
+            WorkerNode.last_seen_at.is_not(None),
+            WorkerNode.last_seen_at >= cutoff,
+        )
+    )
+    if excluded_worker_id is not None:
+        stmt = stmt.where(WorkerNode.id != excluded_worker_id)
+    stmt = stmt.group_by(WorkerNode.id).order_by(load_expr.asc(), WorkerNode.id.asc()).limit(1)
+    return session.execute(stmt).scalar_one_or_none()
+
+
+def _schedule_failovers_sync(
+    session: Session,
+    finalized_runs: list[SimulationRun],
+    *,
+    offline_threshold_seconds: int,
+) -> list[FailoverDispatch]:
+    """Create replacement runs + SIMULATION_START commands for worker_lost runs."""
+    if not finalized_runs:
+        return []
+    RunRepository.acquire_assignment_lock(session)
+    dispatches: list[FailoverDispatch] = []
+    for old_run in finalized_runs:
+        target_worker = _pick_failover_worker(
+            session,
+            excluded_worker_id=old_run.worker_id,
+            offline_threshold_seconds=offline_threshold_seconds,
+        )
+        if target_worker is None:
+            logger.warning(
+                "No online failover worker available for lost run %s (farm=%s)",
+                old_run.id,
+                old_run.farm_id,
+            )
+            continue
+
+        # Skip if another open run already exists for this farm.
+        existing_open = session.execute(
+            select(SimulationRun.id)
+            .where(
+                SimulationRun.farm_id == old_run.farm_id,
+                SimulationRun.status != "STOPPED",
+            )
+            .limit(1)
+        ).scalar_one_or_none()
+        if existing_open is not None:
+            continue
+
+        checkpoint = _build_latest_checkpoint(session, old_run.id)
+        sim_time_iso = (
+            checkpoint["simulated_time"]
+            if checkpoint is not None
+            else format_utc_iso(old_run.initial_simulated_time)
+        )
+        sim_time_dt = datetime.fromisoformat(sim_time_iso.replace("Z", "+00:00"))
+        new_sim_id = uuid.uuid4()
+        cmd_id = uuid.uuid4()
+        created_at_iso = utc_now_iso()
+
+        start_payload: dict[str, Any] = {
+            "farm_id": str(old_run.farm_id),
+            "simulated_time": sim_time_iso,
+            "farm_config": old_run.farm_config,
+        }
+        if checkpoint is not None:
+            start_payload["checkpoint"] = checkpoint
+
+        new_run = SimulationRun(
+            id=new_sim_id,
+            farm_id=old_run.farm_id,
+            worker_id=target_worker,
+            status="READY",
+            farm_config=old_run.farm_config,
+            initial_simulated_time=sim_time_dt,
+            pending_command_id=None,
+        )
+        session.add(new_run)
+        session.flush()
+
+        cmd_row = SimulationCommand(
+            command_id=cmd_id,
+            simulation_id=new_sim_id,
+            type="SIMULATION_START",
+            payload=start_payload,
+            status="queued",
+        )
+        session.add(cmd_row)
+        session.flush()
+
+        new_run.pending_command_id = cmd_id
+        session.flush()
+
+        envelope = {
+            "command_id": str(cmd_id),
+            "simulation_id": str(new_sim_id),
+            "type": "SIMULATION_START",
+            "payload": start_payload,
+            "created_at": created_at_iso,
+        }
+        dispatches.append(
+            FailoverDispatch(
+                old_simulation_id=old_run.id,
+                new_simulation_id=new_sim_id,
+                farm_id=old_run.farm_id,
+                target_worker_id=target_worker,
+                command_id=cmd_id,
+                command_envelope=envelope,
+            )
+        )
+        logger.warning(
+            "Scheduled AUTO-FAILOVER: run %s (%s) -> new run %s on %s (checkpoint=%s)",
+            old_run.id,
+            old_run.worker_id,
+            new_sim_id,
+            target_worker,
+            checkpoint is not None,
+        )
+    return dispatches
+
+
 class WorkerOfflineSweeper:
-    """Periodic asyncio task sweeping offline Workers and orphaned runs."""
+    """Periodic asyncio task sweeping offline Workers, orphaned runs, and optional auto-failover."""
 
     def __init__(
         self,
         session_factory: sessionmaker[Session],
         *,
         publish_realtime: RealtimePublishFn | None = None,
+        publish_command: CommandPublishFn | None = None,
         sweep_interval_seconds: float = 5.0,
         offline_threshold_seconds: int = DEFAULT_OFFLINE_THRESHOLD_SECONDS,
+        auto_failover_enabled: bool = False,
     ) -> None:
         self._session_factory = session_factory
         self._publish_realtime = publish_realtime
+        self._publish_command = publish_command
         self._sweep_interval_seconds = sweep_interval_seconds
         self._offline_threshold_seconds = offline_threshold_seconds
+        self._auto_failover_enabled = auto_failover_enabled
         self._latest_active_by_worker: dict[str, list[uuid.UUID]] = {}
         self._cache_lock = Lock()
         self._task: asyncio.Task[None] | None = None
@@ -194,6 +396,11 @@ class WorkerOfflineSweeper:
         """Attach or replace the async callback publishing to ``farm.realtime``."""
 
         self._publish_realtime = publish_realtime
+
+    def set_command_publisher(self, publish_command: CommandPublishFn | None) -> None:
+        """Attach or replace the async callback publishing failover commands."""
+
+        self._publish_command = publish_command
 
     def record_worker_heartbeat(
         self,
@@ -209,33 +416,81 @@ class WorkerOfflineSweeper:
         with self._cache_lock:
             return {k: list(v) for k, v in self._latest_active_by_worker.items()}
 
-    def _run_sweep_tx(self) -> list[FinalizedRunNotice]:
+    def _run_sweep_tx(self) -> tuple[list[FinalizedRunNotice], list[FailoverDispatch]]:
         cached_heartbeats = self._snapshot_cached_heartbeats()
         notices: list[FinalizedRunNotice] = []
+        dispatches: list[FailoverDispatch] = []
 
         with session_scope(self._session_factory) as session:
-            notices.extend(
-                sweep_stale_workers_sync(
-                    session,
-                    offline_threshold_seconds=self._offline_threshold_seconds,
-                )
+            stale_workers = WorkerRepository.find_stale_worker_ids(
+                session,
+                offline_threshold_seconds=self._offline_threshold_seconds,
             )
+            finalized_all: list[SimulationRun] = []
+            for worker_id in stale_workers:
+                finalized = RunRepository.finalize_worker_lost(
+                    session,
+                    worker_id=worker_id,
+                    error_message=(
+                        f"Worker {worker_id!r} exceeded {self._offline_threshold_seconds}s heartbeat timeout"
+                    ),
+                )
+                if finalized:
+                    logger.warning(
+                        "Finalized %d run(s) as worker_lost for offline worker %s",
+                        len(finalized),
+                        worker_id,
+                    )
+                    finalized_all.extend(finalized)
+                    notices.extend(_runs_to_notices(finalized))
+
             for worker_id, active_ids in cached_heartbeats.items():
-                notices.extend(
-                    sweep_orphan_runs_for_worker_sync(
+                if not WorkerRepository.is_worker_online(
+                    session,
+                    worker_id,
+                    offline_threshold_seconds=self._offline_threshold_seconds,
+                ):
+                    continue
+                orphan_ids = WorkerRepository.find_orphan_run_ids(
+                    session,
+                    worker_id=worker_id,
+                    active_simulation_ids=active_ids,
+                    grace_seconds=self._offline_threshold_seconds,
+                )
+                if not orphan_ids:
+                    continue
+                finalized = RunRepository.finalize_worker_lost(
+                    session,
+                    worker_id=worker_id,
+                    simulation_ids=orphan_ids,
+                    error_message=(
+                        f"Run missing from online worker {worker_id!r} active_simulation_ids after restart"
+                    ),
+                )
+                if finalized:
+                    logger.warning(
+                        "Finalized %d orphaned run(s) as worker_lost for restarted worker %s",
+                        len(finalized),
+                        worker_id,
+                    )
+                    finalized_all.extend(finalized)
+                    notices.extend(_runs_to_notices(finalized))
+
+            if self._auto_failover_enabled and finalized_all:
+                dispatches.extend(
+                    _schedule_failovers_sync(
                         session,
-                        worker_id=worker_id,
-                        active_simulation_ids=active_ids,
-                        grace_seconds=self._offline_threshold_seconds,
+                        finalized_all,
+                        offline_threshold_seconds=self._offline_threshold_seconds,
                     )
                 )
 
-        return notices
+        return notices, dispatches
 
     async def sweep_once(self) -> list[FinalizedRunNotice]:
-        """Execute one sweep pass in a worker thread and publish realtime notices."""
+        """Execute one sweep pass in a worker thread and publish realtime/failover messages."""
 
-        notices = await asyncio.to_thread(self._run_sweep_tx)
+        notices, dispatches = await asyncio.to_thread(self._run_sweep_tx)
         if notices and self._publish_realtime is not None:
             for notice in notices:
                 try:
@@ -244,6 +499,20 @@ class WorkerOfflineSweeper:
                     logger.warning(
                         "Failed to publish worker_lost realtime update for run %s: %s",
                         notice.simulation_id,
+                        exc,
+                    )
+        if dispatches and self._publish_command is not None:
+            for dispatch in dispatches:
+                try:
+                    await self._publish_command(
+                        dispatch.target_worker_id,
+                        dispatch.command_envelope,
+                    )
+                except Exception as exc:
+                    logger.error(
+                        "Failed to publish failover SIMULATION_START %s -> %s: %s",
+                        dispatch.new_simulation_id,
+                        dispatch.target_worker_id,
                         exc,
                     )
         return notices

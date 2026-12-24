@@ -46,6 +46,7 @@ async def run_consumer(settings: ConsumerSettings) -> None:
         session_factory,
         sweep_interval_seconds=settings.sweep_interval_seconds,
         offline_threshold_seconds=settings.worker_offline_threshold_seconds,
+        auto_failover_enabled=settings.auto_failover_enabled,
     )
     runner = TelemetryConsumerRunner(
         settings=settings,

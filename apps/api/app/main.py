@@ -15,6 +15,7 @@ from app.core.errors import register_error_handlers
 from app.features.actions.router import router as actions_router
 from app.features.farms.router import router as farms_router
 from app.features.history.router import router as history_router
+from app.features.lab.router import router as lab_router
 from app.features.runs.realtime import RealtimeHub, RealtimeListener
 from app.features.runs.router import router as runs_router
 from farmlab_shared.messaging import CommandPublisher, PublishError
@@ -79,6 +80,7 @@ app.include_router(farms_router)
 app.include_router(actions_router)
 app.include_router(runs_router)
 app.include_router(history_router)
+app.include_router(lab_router)
 
 
 @app.get("/health", tags=["health"])

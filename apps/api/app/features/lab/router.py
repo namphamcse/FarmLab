@@ -1,0 +1,369 @@
+"""Lab endpoints for 100-farm burst (T1), worker failover view (T2), and broker backlog (T9)."""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import json
+import logging
+import os
+import urllib.parse
+import urllib.request
+import uuid
+from datetime import datetime, timedelta, timezone
+from typing import Any, Literal
+
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
+from sqlalchemy import func, select
+
+from app.core.config import get_settings
+from app.core.database import get_session_factory, session_scope
+from app.features.runs.scheduler import query_online_worker_loads
+from farmlab_shared.db.models.command import SimulationCommand
+from farmlab_shared.db.models.farm import Farm, farm_to_config
+from farmlab_shared.db.models.runs import SimulationRun, WorkerNode
+from farmlab_shared.db.repositories import RunRepository
+from farmlab_shared.messaging import CommandPublisher, PublishError, utc_now_iso
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/api/lab", tags=["lab"])
+
+SOIL_TYPES = ("sandy", "loam", "clay")
+WEATHER_PRESETS = ("sunny", "cloudy", "rainy", "storm")
+
+
+class BurstRequest(BaseModel):
+    count: int = Field(default=100, ge=1, le=200)
+    speed_multiplier: Literal[1, 60, 360] = 60
+    prefix: str = Field(default="Lab Burst", min_length=1, max_length=60)
+
+
+def _fetch_rabbitmq_queue_stats(queue_name: str = "farm.events.persist") -> dict[str, Any]:
+    mgmt_url = os.getenv("RABBITMQ_MGMT_URL", "").strip().rstrip("/")
+    if not mgmt_url:
+        return {
+            "reachable": False,
+            "queue": queue_name,
+            "messages": 0,
+            "messages_ready": 0,
+            "messages_unacknowledged": 0,
+            "consumers": 0,
+            "note": "RABBITMQ_MGMT_URL not configured",
+        }
+    user = os.getenv("RABBITMQ_MGMT_USER", "farmlab")
+    password = os.getenv("RABBITMQ_MGMT_PASS", "farmlab_dev")
+    vhost = os.getenv("RABBITMQ_VHOST", "/")
+    vhost_enc = urllib.parse.quote(vhost, safe="")
+    url = f"{mgmt_url}/api/queues/{vhost_enc}/{urllib.parse.quote(queue_name, safe='')}"
+    token = base64.b64encode(f"{user}:{password}".encode("utf-8")).decode("ascii")
+    req = urllib.request.Request(url, headers={"Authorization": f"Basic {token}"})
+    try:
+        with urllib.request.urlopen(req, timeout=2.5) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        return {
+            "reachable": True,
+            "queue": queue_name,
+            "messages": int(data.get("messages", 0)),
+            "messages_ready": int(data.get("messages_ready", 0)),
+            "messages_unacknowledged": int(data.get("messages_unacknowledged", 0)),
+            "consumers": int(data.get("consumers", 0)),
+        }
+    except Exception as exc:
+        return {
+            "reachable": False,
+            "queue": queue_name,
+            "messages": 0,
+            "messages_ready": 0,
+            "messages_unacknowledged": 0,
+            "consumers": 0,
+            "note": str(exc),
+        }
+
+
+def _get_publisher(request: Request) -> CommandPublisher:
+    publisher: CommandPublisher | None = getattr(request.app.state, "command_publisher", None)
+    if publisher is None:
+        raise HTTPException(status_code=503, detail="Command publisher is not initialized")
+    return publisher
+
+
+def _query_overview_sync(offline_threshold_seconds: int) -> dict[str, Any]:
+    factory = get_session_factory()
+    cutoff = datetime.now(timezone.utc) - timedelta(seconds=offline_threshold_seconds)
+
+    with session_scope(factory) as session:
+        workers_rows = session.execute(
+            select(WorkerNode).order_by(WorkerNode.id.asc())
+        ).scalars().all()
+
+        active_counts_rows = session.execute(
+            select(SimulationRun.worker_id, func.count(SimulationRun.id))
+            .where(SimulationRun.status.in_(("RUNNING", "PAUSED", "READY")), SimulationRun.worker_id.is_not(None))
+            .group_by(SimulationRun.worker_id)
+        ).all()
+        active_by_worker = {str(wid): int(cnt) for wid, cnt in active_counts_rows}
+
+        workers = []
+        for w in workers_rows:
+            online = w.last_seen_at is not None and w.last_seen_at >= cutoff
+            workers.append(
+                {
+                    "worker_id": w.id,
+                    "online": online,
+                    "last_seen_at": w.last_seen_at.isoformat() if w.last_seen_at else None,
+                    "active_run_count": active_by_worker.get(w.id, 0),
+                }
+            )
+
+        status_rows = session.execute(
+            select(SimulationRun.status, func.count(SimulationRun.id)).group_by(SimulationRun.status)
+        ).all()
+        status_map = {str(s): int(c) for s, c in status_rows}
+        worker_lost_count = int(
+            session.execute(
+                select(func.count(SimulationRun.id)).where(
+                    SimulationRun.status == "STOPPED",
+                    SimulationRun.stop_reason == "worker_lost",
+                )
+            ).scalar_one()
+        )
+        total_farms = int(session.execute(select(func.count(Farm.id))).scalar_one())
+
+        # Recent worker_lost runs paired with any active replacement run on the same farm
+        lost_runs = session.execute(
+            select(SimulationRun)
+            .where(
+                SimulationRun.status == "STOPPED",
+                SimulationRun.stop_reason == "worker_lost",
+            )
+            .order_by(SimulationRun.stopped_at.desc())
+            .limit(15)
+        ).scalars().all()
+
+        farm_ids = list({r.farm_id for r in lost_runs})
+        replacements_by_farm: dict[uuid.UUID, SimulationRun] = {}
+        if farm_ids:
+            open_runs = session.execute(
+                select(SimulationRun)
+                .where(
+                    SimulationRun.farm_id.in_(farm_ids),
+                    SimulationRun.status != "STOPPED",
+                )
+            ).scalars().all()
+            for r in open_runs:
+                replacements_by_farm[r.farm_id] = r
+
+        recent_failovers = []
+        for lost in lost_runs:
+            rep = replacements_by_farm.get(lost.farm_id)
+            recent_failovers.append(
+                {
+                    "farm_id": str(lost.farm_id),
+                    "old_simulation_id": str(lost.id),
+                    "old_worker_id": lost.worker_id,
+                    "stopped_at": lost.stopped_at.isoformat() if lost.stopped_at else None,
+                    "new_simulation_id": str(rep.id) if rep else None,
+                    "new_worker_id": rep.worker_id if rep else None,
+                    "new_status": rep.status if rep else None,
+                }
+            )
+
+    broker = _fetch_rabbitmq_queue_stats("farm.events.persist")
+    return {
+        "workers": workers,
+        "counts": {
+            "total_farms": total_farms,
+            "running": status_map.get("RUNNING", 0),
+            "paused": status_map.get("PAUSED", 0),
+            "ready": status_map.get("READY", 0),
+            "stopped": status_map.get("STOPPED", 0),
+            "stopped_worker_lost": worker_lost_count,
+        },
+        "recent_failovers": recent_failovers,
+        "broker": broker,
+    }
+
+
+@router.get("/overview")
+async def get_lab_overview() -> dict[str, Any]:
+    settings = get_settings()
+    return await asyncio.to_thread(
+        _query_overview_sync,
+        settings.worker_offline_threshold_seconds,
+    )
+
+
+def _create_burst_tx(
+    *,
+    count: int,
+    speed_multiplier: int,
+    prefix: str,
+    offline_threshold_seconds: int,
+) -> list[tuple[str, dict[str, Any]]]:
+    factory = get_session_factory()
+    dispatches: list[tuple[str, dict[str, Any]]] = []
+    now_dt = datetime.now(timezone.utc)
+    sim_time_iso = now_dt.isoformat().replace("+00:00", "Z")
+    batch_tag = uuid.uuid4().hex[:4]
+
+    with session_scope(factory) as session:
+        RunRepository.acquire_assignment_lock(session)
+        candidates = query_online_worker_loads(
+            session,
+            offline_threshold_seconds=offline_threshold_seconds,
+        )
+        if not candidates:
+            raise ValueError("No online workers available to receive burst simulations.")
+
+        # Local mutable loads so we balance all N runs evenly in one DB transaction
+        loads = [[c.worker_id, c.active_run_count] for c in candidates]
+        for idx in range(count):
+            loads.sort(key=lambda item: (item[1], item[0]))
+            target_worker = str(loads[0][0])
+            loads[0][1] = int(loads[0][1]) + 1
+
+            farm_id = uuid.uuid4()
+            sim_id = uuid.uuid4()
+            cmd_id = uuid.uuid4()
+
+            farm = Farm(
+                id=farm_id,
+                name=f"{prefix} {batch_tag}-{idx + 1:03d}",
+                area_m2=100.0 + (idx % 5) * 20.0,
+                weather=WEATHER_PRESETS[idx % len(WEATHER_PRESETS)],
+                soil_type=SOIL_TYPES[idx % len(SOIL_TYPES)],
+                initial_moisture_percent=22.0 + float(idx % 12),
+                speed_multiplier=speed_multiplier,
+                random_seed=1000 + idx,
+            )
+            session.add(farm)
+            session.flush()
+
+            cfg = farm_to_config(farm)
+            run = SimulationRun(
+                id=sim_id,
+                farm_id=farm_id,
+                worker_id=target_worker,
+                status="READY",
+                farm_config=cfg,
+                initial_simulated_time=now_dt,
+                pending_command_id=None,
+            )
+            session.add(run)
+            session.flush()
+
+            payload = {
+                "farm_id": str(farm_id),
+                "simulated_time": sim_time_iso,
+                "farm_config": cfg,
+            }
+            cmd = SimulationCommand(
+                command_id=cmd_id,
+                simulation_id=sim_id,
+                type="SIMULATION_START",
+                payload=payload,
+                status="queued",
+            )
+            session.add(cmd)
+            session.flush()
+
+            run.pending_command_id = cmd_id
+            session.flush()
+
+            envelope = {
+                "command_id": str(cmd_id),
+                "simulation_id": str(sim_id),
+                "type": "SIMULATION_START",
+                "payload": payload,
+                "created_at": utc_now_iso(),
+            }
+            dispatches.append((target_worker, envelope))
+
+    return dispatches
+
+
+@router.post("/burst", status_code=202)
+async def start_burst(body: BurstRequest, request: Request) -> dict[str, Any]:
+    publisher = _get_publisher(request)
+    settings = get_settings()
+    try:
+        dispatches = await asyncio.to_thread(
+            _create_burst_tx,
+            count=body.count,
+            speed_multiplier=body.speed_multiplier,
+            prefix=body.prefix,
+            offline_threshold_seconds=settings.worker_offline_threshold_seconds,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    published = 0
+    failed = 0
+    per_worker: dict[str, int] = {}
+    for worker_id, envelope in dispatches:
+        try:
+            await publisher.publish_command(worker_id=worker_id, command=envelope)
+            published += 1
+            per_worker[worker_id] = per_worker.get(worker_id, 0) + 1
+        except PublishError as exc:
+            logger.warning("Burst publish failed for %s: %s", envelope["simulation_id"], exc)
+            failed += 1
+
+    return {
+        "requested": body.count,
+        "published": published,
+        "failed": failed,
+        "per_worker": per_worker,
+    }
+
+
+def _create_stop_all_tx() -> list[tuple[str, dict[str, Any]]]:
+    factory = get_session_factory()
+    dispatches: list[tuple[str, dict[str, Any]]] = []
+    with session_scope(factory) as session:
+        open_runs = session.execute(
+            select(SimulationRun).where(
+                SimulationRun.status.in_(("RUNNING", "PAUSED")),
+                SimulationRun.worker_id.is_not(None),
+            )
+        ).scalars().all()
+        for run in open_runs:
+            cmd_id = uuid.uuid4()
+            cmd = SimulationCommand(
+                command_id=cmd_id,
+                simulation_id=run.id,
+                type="SIMULATION_STOP",
+                payload={},
+                status="queued",
+            )
+            session.add(cmd)
+            session.flush()
+            run.pending_command_id = cmd_id
+            session.flush()
+            envelope = {
+                "command_id": str(cmd_id),
+                "simulation_id": str(run.id),
+                "type": "SIMULATION_STOP",
+                "payload": {},
+                "created_at": utc_now_iso(),
+            }
+            dispatches.append((str(run.worker_id), envelope))
+    return dispatches
+
+
+@router.post("/stop-all", status_code=202)
+async def stop_all_runs(request: Request) -> dict[str, Any]:
+    publisher = _get_publisher(request)
+    dispatches = await asyncio.to_thread(_create_stop_all_tx)
+    published = 0
+    failed = 0
+    for worker_id, envelope in dispatches:
+        try:
+            await publisher.publish_command(worker_id=worker_id, command=envelope)
+            published += 1
+        except PublishError as exc:
+            logger.warning("Stop-all publish failed for %s: %s", envelope["simulation_id"], exc)
+            failed += 1
+    return {"targeted": len(dispatches), "published": published, "failed": failed}

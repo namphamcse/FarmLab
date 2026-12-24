@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { Toast, type ToastNotice } from "./toast";
 import { Icon, type IconName } from "./icon";
 import { Modal } from "./modal";
@@ -366,6 +367,13 @@ export function FarmWorkspace({ demo = true }: { demo?: boolean }) {
             </div>
           </div>
           <div className="topbar-actions">
+            <Link
+              href="/lab"
+              className="button"
+              style={{ padding: "6px 12px", fontSize: 13 }}
+            >
+              Lab kiểm thử
+            </Link>
             {demo && (
               <>
                 <span className="demo-pill">

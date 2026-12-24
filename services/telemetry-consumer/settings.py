@@ -16,6 +16,7 @@ class ConsumerSettings(BaseSettings):
     prefetch_count: int = 20
     sweep_interval_seconds: float = 5.0
     worker_offline_threshold_seconds: int = 15
+    auto_failover_enabled: bool = False
     retry_initial_delay_seconds: float = 1.0
     retry_max_delay_seconds: float = 30.0
 

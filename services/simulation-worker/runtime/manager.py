@@ -189,6 +189,8 @@ class SimulationManager:
                 "payload.simulated_time",
             )
             farm_config = _validate_farm_config(payload.get("farm_config"))
+            raw_checkpoint = payload.get("checkpoint")
+            checkpoint = raw_checkpoint if isinstance(raw_checkpoint, dict) else None
         except ValueError as exc:
             logger.error(
                 "Invalid SIMULATION_START payload for simulation %s: %s",
@@ -223,6 +225,7 @@ class SimulationManager:
             tick_interval_seconds=self._tick_interval_seconds,
             auto_tick=self._auto_tick,
             on_stopped=self._on_session_stopped,
+            initial_checkpoint=checkpoint,
         )
         self._sessions[simulation_id] = session
         session.start_actor()

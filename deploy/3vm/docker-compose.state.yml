@@ -1,0 +1,53 @@
+name: virtual-farm-lab-state
+
+# 3-VM Architecture — VM3 (Shared State Plane)
+# Hosts: PostgreSQL 16 + RabbitMQ 4 shared by VM1 and VM2 over Azure VNet private IP.
+# Security invariant:
+#   - Bind 5432, 5672, 15672 ONLY to VM3_PRIVATE_IP (never 0.0.0.0 public!).
+#   - Restrict inbound 5432 / 5672 / 15672 in Azure NSG to VM1 & VM2 private IPs only.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-farmlab}
+      POSTGRES_USER: ${POSTGRES_USER:-farmlab}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.state}
+    command:
+      - "postgres"
+      - "-c"
+      - "max_connections=200"
+    ports:
+      - "${VM3_PRIVATE_IP:?Set VM3_PRIVATE_IP in .env.state}:5432:5432"
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:-farmlab}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:?Set RABBITMQ_DEFAULT_PASS in .env.state}
+      RABBITMQ_DEFAULT_VHOST: ${RABBITMQ_DEFAULT_VHOST:-/}
+    ports:
+      - "${VM3_PRIVATE_IP:?Set VM3_PRIVATE_IP in .env.state}:5672:5672"
+      - "${VM3_PRIVATE_IP:?Set VM3_PRIVATE_IP in .env.state}:15672:15672"
+      - "127.0.0.1:15672:15672"
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+volumes:
+  postgres-data:
+  rabbitmq-data:
