@@ -107,6 +107,7 @@ export function useSimulationActions({
         const remoteIds = new Set(ordered.map((item) => item.command_id));
         const localUnsynced = prev.filter(
           (item) =>
+            item.simulation_id === simulationId &&
             !remoteIds.has(item.command_id) &&
             (item.status === "pending_publish" ||
               item.status === "queued" ||

@@ -44,9 +44,12 @@ RealtimePublishFn = Callable[[dict[str, Any]], Awaitable[None]]
 CommandPublishFn = Callable[[str, dict[str, Any]], Awaitable[None]]
 
 
+REPLAYABLE_ACTION_TYPES = ("IRRIGATE", "FERTILIZE", "CHANGE_WEATHER")
+
+
 @dataclass(frozen=True, slots=True)
 class FailoverDispatch:
-    """New run and SIMULATION_START command queued to replace a worker_lost run."""
+    """New run and SIMULATION_START (+ replayed action) commands for a worker_lost run."""
 
     old_simulation_id: uuid.UUID
     new_simulation_id: uuid.UUID
@@ -54,6 +57,7 @@ class FailoverDispatch:
     target_worker_id: str
     command_id: uuid.UUID
     command_envelope: dict[str, Any]
+    followup_commands: tuple[dict[str, Any], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -348,6 +352,45 @@ def _schedule_failovers_sync(
             "payload": start_payload,
             "created_at": created_at_iso,
         }
+
+        # Forward any unexecuted user actions (IRRIGATE / FERTILIZE / CHANGE_WEATHER)
+        # that were queued on the dead worker so the replacement worker executes them.
+        # Because they are persisted as queued SimulationCommands on new_sim_id,
+        # they will also chain automatically if target_worker itself later fails.
+        lost_actions = session.execute(
+            select(SimulationCommand)
+            .where(
+                SimulationCommand.simulation_id == old_run.id,
+                SimulationCommand.type.in_(REPLAYABLE_ACTION_TYPES),
+                SimulationCommand.status == "failed",
+                SimulationCommand.failure_source == "worker_lost",
+            )
+            .order_by(SimulationCommand.created_at.asc(), SimulationCommand.command_id.asc())
+        ).scalars().all()
+
+        followup_envelopes: list[dict[str, Any]] = []
+        for lost_action in lost_actions:
+            replay_cmd_id = uuid.uuid4()
+            replay_created_at = utc_now_iso()
+            replay_row = SimulationCommand(
+                command_id=replay_cmd_id,
+                simulation_id=new_sim_id,
+                type=lost_action.type,
+                payload=lost_action.payload,
+                status="queued",
+            )
+            session.add(replay_row)
+            session.flush()
+            followup_envelopes.append(
+                {
+                    "command_id": str(replay_cmd_id),
+                    "simulation_id": str(new_sim_id),
+                    "type": lost_action.type,
+                    "payload": lost_action.payload,
+                    "created_at": replay_created_at,
+                }
+            )
+
         dispatches.append(
             FailoverDispatch(
                 old_simulation_id=old_run.id,
@@ -356,15 +399,17 @@ def _schedule_failovers_sync(
                 target_worker_id=target_worker,
                 command_id=cmd_id,
                 command_envelope=envelope,
+                followup_commands=tuple(followup_envelopes),
             )
         )
         logger.warning(
-            "Scheduled AUTO-FAILOVER: run %s (%s) -> new run %s on %s (checkpoint=%s)",
+            "Scheduled AUTO-FAILOVER: run %s (%s) -> new run %s on %s (checkpoint=%s, replayed_actions=%d)",
             old_run.id,
             old_run.worker_id,
             new_sim_id,
             target_worker,
             checkpoint is not None,
+            len(followup_envelopes),
         )
     return dispatches
 
@@ -542,6 +587,21 @@ class WorkerOfflineSweeper:
                         dispatch.target_worker_id,
                         exc,
                     )
+                    continue
+                for followup in dispatch.followup_commands:
+                    try:
+                        await self._publish_command(
+                            dispatch.target_worker_id,
+                            followup,
+                        )
+                    except Exception as exc:
+                        logger.error(
+                            "Failed to publish replayed failover action %s (%s) -> %s: %s",
+                            followup.get("type"),
+                            followup.get("command_id"),
+                            dispatch.target_worker_id,
+                            exc,
+                        )
         return notices
 
     async def run(self, stop_event: asyncio.Event) -> None:
